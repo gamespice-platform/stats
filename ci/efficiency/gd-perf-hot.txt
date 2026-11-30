@@ -1,0 +1,28 @@
+# Runtime scripts checked by gs-ci scripts/check-gd-perf.py (tools/gd_perf_lint.py).
+# One fnmatch glob per line over tracked paths. Baseline: ci/efficiency/gd-perf.tsv (shrink only).
+addons/gs_stats/core/gs_stats_def.gd
+addons/gs_stats/core/gs_stats_derived.gd
+addons/gs_stats/core/gs_stats_rule.gd
+addons/gs_stats/core/gs_stats_schema.gd
+addons/gs_stats/core/gs_stats_values.gd
+addons/gs_stats/gs_stats_api.gd
+addons/gs_stats/gs_stats_plugin.gd
+addons/gs_stats/net/gs_stats_reporter.gd
+addons/gs_stats/runtime/gs_stats_client.gd
+addons/gs_stats/runtime/gs_stats_damage.gd
+addons/gs_stats/runtime/gs_stats_event_feed.gd
+addons/gs_stats/runtime/gs_stats_hitzones.gd
+addons/gs_stats/runtime/gs_stats_penetration.gd
+addons/gs_stats/runtime/gs_stats_player_progress.gd
+addons/gs_stats/runtime/gs_stats_points.gd
+addons/gs_stats/runtime/gs_stats_rank.gd
+addons/gs_stats/runtime/gs_stats_shots.gd
+addons/gs_stats/runtime/gs_stats_tracker.gd
+addons/gs_stats/store/gs_stats_sql_schema.gd
+addons/gs_stats/store/gs_stats_store.gd
+addons/gs_stats/store/gs_stats_store_file.gd
+addons/gs_stats/store/gs_stats_store_memory.gd
+addons/gs_stats/store/gs_stats_store_sql.gd
+
+# Run once or per event (specs, validation, parsing, serialization), not per frame:
+cold+: ^(from_.*|to_.*|describe.*|specs|cvar_specs|set_cvar|follow_cvars|validate.*|parse_.*|_parse_.*|serialize.*|deserialize.*|save.*|_save.*|open.*|close.*|start.*|stop.*|connect.*|disconnect.*)$
