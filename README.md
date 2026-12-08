@@ -105,15 +105,11 @@ The whole collection is at [zeesgames.com](https://zeesgames.com).
 
 ## Status
 
-GameSpice is large and still a big work in progress, in active development. A lot of it works, but it is not ready for general use yet. APIs, addon versions and layouts can change, so expect rough edges and breaking changes. No dates are promised.
+GameSpice is still a big work in progress and in active development. A lot of it works, but it is not ready yet.
 
-It is also a very large codebase: 94 public repositories in this organisation, many addons and many games built on them, and about 7,100 lines of code in this repo. That size is a big part of why things take time to finish and polish.
+GameSpice and the games built on it are now over 1.5 million lines of code as a whole. There is a lot to it, and that is a big part of why things take time. It is developed by one person right now, [gamemann](https://github.com/gamemann).
 
-- Works today: Per-player statistics a game declares once and reports in batches.
-- Tested: headless suites `stats_selftest.tscn`, `stats_sql_live.tscn`.
-- In use: games in Zee's Games run it on live servers.
-- Not ready: the API is still moving; the latest tag is `v0.1.25` and any tag can still bring breaking changes.
-- Problems and plans: [issue tracker](https://github.com/gamespice-platform/stats/issues).
+Expect rough edges and breaking changes. No dates are promised. Report problems on the [issue tracker](https://github.com/gamespice-platform/stats/issues).
 
 ## Licence
 
