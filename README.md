@@ -6,12 +6,28 @@ GameSpice addon under the MIT licence, built with Claude Code, with a headless s
 
 State the merge rule once per stat (add, replace or keep the better) and every party applies it the same way: the server counting, the reporter batching and the site storing.
 
-## Install
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Stats declared once: counters, gauges, bests and lowests, merged by a rule the game states | Works |
+| Batched reports filed to the TMC back end without handing over an account id | Works |
+| Lifetime totals kept on the server (`GSStatsStoreMemory`, `GSStatsStoreSql`) | Works |
+| `values_for(player)` and `top(stat, limit, offset)` | Works |
+| Player-reported stats from the client (`GSStatsClient`) | Works |
+| Stat catalogue file, with `--check` for a stale file | Works |
+
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_stats/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-stats in *Project > Project Settings > Plugins*.
 
 GameSpice Core and [GameSpice Save](https://github.com/gamespice-platform/save) (copy its `addons/gs_save/` beside `gs_core`) are the dependencies. [GameSpice Auth](https://github.com/gamespice-platform/auth) is optional and supplies the two clients (`GSBackboneClient` for a server, `GSAuthClient` for a player).
+
+```bash
+git clone https://github.com/gamespice-platform/stats
+cp -r stats/addons/gs_stats your-project/addons/   # then enable the plugin; copy gs_core too
+```
 
 ## Use
 
@@ -77,6 +93,13 @@ The file is `GSStatsSchema.to_site_defs()`. A scaled `difference` is skipped wit
 ## Testing
 
 Import the project once, then run `examples/stats_selftest.tscn` headless with Godot. `examples/stats_sql_live.tscn` runs the SQL store against real databases through `../gs-sql/tools/test_live.sh`. More in [docs/](docs/README.md).
+
+## Documentation
+
+- [`docs/backbone.md`](docs/backbone.md): Reporting to the backbone.
+- [`docs/design.md`](docs/design.md): Design.
+- [`docs/history.md`](docs/history.md): History.
+- [`docs/store.md`](docs/store.md): Lifetime totals on the server: the store.
 
 ## Used by
 
