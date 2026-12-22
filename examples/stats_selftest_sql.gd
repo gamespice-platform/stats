@@ -24,8 +24,32 @@ class RacingDriver extends GSSqlDriverRecording:
 		return await super(sql, params)
 
 
+## Holds every post until [signal answer], like a site that takes a moment.
+class SlowBackbone extends FakeBackbone:
+	signal answer
+
+	func post_integration(path: String, body: Dictionary) -> GSResult:
+		calls.append({"path": path, "body": body.duplicate(true)})
+		await answer
+		return GSResult.success({"ok": true})
+
+
+func _check_one_flush_at_a_time() -> void:
+	var site := SlowBackbone.new()
+	var reporter := GSStatsReporter.with_client(site, _make_schema())
+	reporter.queue(&"p1", "Ada", {"kills": 1})
+	var done: Array = []
+	var ask := func() -> void: done.append(await reporter.flush())
+	ask.call()
+	ask.call()
+	_check("a second flush does not post the batch in flight again", site.calls.size() == 1)
+	site.answer.emit()
+	_check("both callers get the one result", done.size() == 2 and done[0].ok and done[1].ok and reporter.queued() == 0)
+
+
 func _test_sql_store() -> void:
 	_section("lifetime store in SQL, against a driver that records")
+	_check_one_flush_at_a_time()
 
 	_check("the table spec is valid", GSSqlSchema.validate(GSStatsSqlSchema.table_spec()).ok)
 

@@ -274,8 +274,24 @@ func _has_work() -> bool:
 	return not _queue.is_empty() or not _inflight.is_empty() or not _sessions.is_empty() or not _kills.is_empty()
 
 
+## Emitted with the result when a post has been answered; a flush asked for meanwhile waits on it.
+signal flush_ended(result: GSResult)
+
+var _posting := false
+
+
+func _ended(result: GSResult) -> GSResult:
+	_posting = false
+	flush_ended.emit(result)
+	return result
+
+
 ## Sends up to [member batch_limit] players. Removes them only on success.
+## One post runs at a time: a call made meanwhile gets that one's result. Two would post the same batch
+## twice, and the later answer could clear a batch that was never sent.
 func flush() -> GSResult:
+	if _posting:
+		return await flush_ended
 	if not _has_work():
 		return GSResult.success(0)
 
@@ -295,12 +311,13 @@ func flush() -> GSResult:
 		body["kills"] = _inflight["kills"]
 	if server_id > 0:
 		body["server"] = server_id
+	_posting = true
 	var result: Variant = await client.call("post_integration", SUBMIT_PATH, body)
 
 	if not (result is GSResult):
 		failures += 1
 		last_error = "the client returned something that is not a GSResult"
-		return GSResult.fail(GSError.CODE_INTERNAL, last_error)
+		return _ended(GSResult.fail(GSError.CODE_INTERNAL, last_error))
 
 	var typed := result as GSResult
 	if not typed.ok:
@@ -323,7 +340,7 @@ func flush() -> GSResult:
 				"stats report failed; keeping the queue",
 				{"why": typed.error.message, "queued": _queue.size()}
 			)
-		return typed
+		return _ended(typed)
 
 	for s in _inflight.get("sessions", []):
 		# Kept when it changed meanwhile (an open session that has since closed).
@@ -334,7 +351,7 @@ func flush() -> GSResult:
 	last_error = ""
 
 	GSLog.debug(CHANNEL, "stats reported", {"players": count})
-	return GSResult.success(count)
+	return _ended(GSResult.success(count))
 
 
 ## Moves up to one batch out of the queues into [member _inflight], so a retry resends the same body.
