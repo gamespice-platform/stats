@@ -9,5 +9,6 @@ extends RefCounted
 # 1: everything before this file existed.
 # 2: GSStatsTracker.record_later(), apply_pending(), pending_players(); GSStatsValues.fold();
 #    GSStatsEventFeed.batched (hits, penetrations, wall passes and shots held until the tick's apply).
-const LEVEL := 2
+# 3: GSStatsTally (GameSpice Sim sums the held readings; GSStatsTally.native switches it off).
+const LEVEL := 3
 const OLDEST := 1

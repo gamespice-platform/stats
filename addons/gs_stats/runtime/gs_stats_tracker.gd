@@ -129,6 +129,8 @@ var _store_writing: bool = false
 ## What [method record_later] holds until [method apply_pending]:
 ## player -> {stat -> [readings, cells, dims by cell]}, readings and their cells in the order they came.
 var _pending: Dictionary = {}
+## Sums the held readings instead of [member _pending] when GameSpice Sim is there; else null.
+var _tally: GSStatsTally = null
 ## stat id -> {cell -> PackedStringArray of "stat|axis:value" keys}, worked out under the current context.
 var _cell_keys: Dictionary = {}
 var _store_failing: bool = false
@@ -174,6 +176,7 @@ func start() -> GSResult:
 		add_child(_timer)
 
 	_started = true
+	_tally = GSStatsTally.make()
 
 	GSLog.info(
 		CHANNEL,
@@ -190,7 +193,7 @@ func start() -> GSResult:
 
 
 func _exit_tree() -> void:
-	apply_pending()
+	_settle_all()
 	if not _started or (not report_to_backbone and store == null):
 		return
 	_checkpoint_all()
@@ -240,8 +243,9 @@ func begin(player_id: StringName, player_name: String = "", meta: Dictionary = {
 func end(player_id: StringName) -> GSStatsValues:
 	if not _players.has(player_id):
 		return GSStatsValues.new()
-	if _pending.has(player_id):
-		_apply_player(player_id)
+	_settle(player_id)
+	if _tally != null:
+		_tally.drop(player_id)
 	var row: Dictionary = _players[player_id]
 	_checkpoint(player_id, row)
 	_players.erase(player_id)
@@ -298,8 +302,7 @@ func players() -> Array[StringName]:
 func session_values(player_id: StringName) -> GSStatsValues:
 	if not _players.has(player_id):
 		return GSStatsValues.new()
-	if _pending.has(player_id):
-		_apply_player(player_id)
+	_settle(player_id)
 	return (_players[player_id] as Dictionary)["session"]
 
 
@@ -310,8 +313,9 @@ func session_values(player_id: StringName) -> GSStatsValues:
 ## Merged over what was set before; an empty value clears that axis.
 func set_context(dims: Dictionary) -> void:
 	# Held readings land in the cells of the context they were made in.
-	apply_pending()
+	_settle_all()
 	_cell_keys.clear()
+	_tally = GSStatsTally.make() if _started else null
 	for axis in dims:
 		if str(dims[axis]) == "":
 			_context.erase(str(axis))
@@ -351,9 +355,11 @@ func context() -> Dictionary:
 ## [param dims] names breakdown values (`{weapon = &"rifle"}`); axes the stat does not break
 ## down by are ignored and missing ones come from [method set_context].
 func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims: Dictionary = {}) -> GSResult:
+	# Readings of this stat held earlier go in first, so the sums run in the order they came.
 	if not _pending.is_empty() and _pending.has(player_id) and (_pending[player_id] as Dictionary).has(stat_id):
-		# Readings of this stat held earlier go in first, so the sums run in the order they came.
 		_apply_player(player_id)
+	elif _tally != null and _tally.holds(player_id, stat_id):
+		_settle(player_id)
 	if not _started:
 		var s := start()
 		if not s.ok:
@@ -421,6 +427,17 @@ func record_later(player_id: StringName, stat_id: StringName, value: float, dims
 		return record(player_id, stat_id, value, dims).ok
 	if not _players.has(player_id):
 		begin(player_id)
+	if _tally != null:
+		var kind := _tally.kind_of(stat_id, cell)
+		if kind < 0:
+			if _tally.kinds() >= CELL_KEYS_KEPT:
+				_settle_all()
+				_tally = GSStatsTally.make()
+				return record_later(player_id, stat_id, value, dims, cell)
+			kind = _tally.add_kind(stat_id, cell, _cell_keys_for(def, cell, dims))
+		var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
+		_tally.hold(player_id, kind, value, row["session"], row["delta"])
+		return true
 	var held: Variant = _pending.get(player_id)
 	if held == null:
 		held = {}
@@ -437,8 +454,10 @@ func record_later(player_id: StringName, stat_id: StringName, value: float, dims
 
 
 ## Folds every reading [method record_later] holds into the sessions and deltas. Nearly free when
-## nothing is held.
+## nothing is held. With a [GSStatsTally] this only announces the new totals: the sets are written when read.
 func apply_pending() -> void:
+	if _tally != null:
+		_tally.announce(recorded)
 	if _pending.is_empty():
 		return
 	for player_id: StringName in _pending.keys():
@@ -446,7 +465,21 @@ func apply_pending() -> void:
 
 
 func pending_players() -> int:
-	return _pending.size()
+	return _pending.size() if _tally == null else _tally.waiting()
+
+
+## Brings one player's stored sets up to date.
+func _settle(player_id: StringName) -> void:
+	if _pending.has(player_id):
+		_apply_player(player_id)
+	if _tally != null and _tally.holding(player_id):
+		var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
+		_tally.settle(player_id, row["session"], row["delta"], recorded)
+
+
+func _settle_all() -> void:
+	for player_id: StringName in _players.keys():
+		_settle(player_id)
 
 
 ## A counter whose every reading is accepted, whatever came before: what [method record_later] may hold.
@@ -616,7 +649,7 @@ func flush() -> GSResult:
 
 
 func _checkpoint_all() -> void:
-	apply_pending()
+	_settle_all()
 	for id in _players:
 		_checkpoint(id, _players[id])
 
@@ -746,7 +779,7 @@ func describe() -> Dictionary:
 		"reporter": reporter.describe(),
 		"store": store.describe() if store != null and store.has_method("describe") else null,
 		"store_pending": _store_pending.size(),
-		"held_players": _pending.size(),
+		"held_players": pending_players(),
 	}
 
 

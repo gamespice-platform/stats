@@ -12,7 +12,7 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 283
+const CHECKS := 285
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -672,7 +672,11 @@ func _test_tracker_store() -> void:
 func _test_held_readings() -> void:
 	_section("held readings match per-hit records")
 	var now := _feed_tracker(false)
+	GSStatsTally.native = false
 	var later := _feed_tracker(true)
+	GSStatsTally.native = true
+	# The same as `later` in a project without GameSpice Sim.
+	var summed := _feed_tracker(true)
 	var emits: Dictionary = {}
 	later[0].recorded.connect(func(p: StringName, s: StringName, v: float) -> void:
 		emits[[p, s]] = v)
@@ -686,7 +690,7 @@ func _test_held_readings() -> void:
 		var w: String = weapons[rng.randi() % 3]
 		var amount := rng.randf_range(0.5, 99.5)
 		var killed := rng.randf() < 0.1
-		for pair: Array in [now, later]:
+		for pair: Array in [now, later, summed]:
 			var feed: GSStatsEventFeed = pair[1]
 			feed.report_hit(who, victim, w, zones[i % 3], amount, killed, [&"", &"left", &"right"][i % 3])
 			feed.report_penetration(who, victim, w, [&"wall", &"body"][i % 2], amount * 0.5, killed)
@@ -696,8 +700,16 @@ func _test_held_readings() -> void:
 				(pair[0] as GSStatsTracker).record(&"p%d" % who, GSStatsHitzones.DAMAGE, 0.3)
 			if i % 89 == 0:
 				(pair[0] as GSStatsTracker).record_later(&"p%d" % who, &"t.best", amount, {}, "")
+		if i % 61 == 0:
+			(summed[0] as GSStatsTracker).apply_pending()
+		if i == 1500:
+			(summed[0] as GSStatsTracker).set_context({})
 	var t_now: GSStatsTracker = now[0]
 	var t_later: GSStatsTracker = later[0]
+	var t_summed: GSStatsTracker = summed[0]
+	_check("held: the summed readings wait for the apply too", t_summed.pending_players() > 0)
+	t_summed.apply_pending()
+	_check("held: and none waits after it", t_summed.pending_players() == 0)
 	_check("held: readings wait for the apply", t_later.pending_players() > 0)
 	_check("held: a best is recorded at once", t_later.session_values(&"p2").get_value(&"t.best") == t_now.session_values(&"p2").get_value(&"t.best"))
 	_check("held: reading a session applies its player first", _same_values(t_now, t_later, &"p1") and t_later.pending_players() > 0)
@@ -705,7 +717,7 @@ func _test_held_readings() -> void:
 	_check("held: nothing is left after the apply", t_later.pending_players() == 0)
 	var same := true
 	for id: StringName in [&"p1", &"p2", &"p3", &"p4"]:
-		same = same and _same_values(t_now, t_later, id)
+		same = same and _same_values(t_now, t_later, id) and _same_values(t_now, t_summed, id)
 	_check("held: totals, cells and deltas match per-hit records exactly", same and t_now.session_values(&"p3").get_value(GSStatsHitzones.DAMAGE) > 0.0)
 	var last_ok := true
 	for key: Array in emits:
@@ -714,6 +726,7 @@ func _test_held_readings() -> void:
 	_check("held: dims are kept per cell", (later[1] as GSStatsEventFeed)._dims.size() > 0 and (now[1] as GSStatsEventFeed)._dims.size() == (later[1] as GSStatsEventFeed)._dims.size())
 	t_now.queue_free()
 	t_later.queue_free()
+	t_summed.queue_free()
 	_done()
 
 
