@@ -47,6 +47,10 @@ const CHANNEL := "stats.report"
 const SUBMIT_PATH := "stats/v2/submit"
 const DEFINE_PATH := "stats/define"
 
+## Stats one declaration may carry, as the site caps it (`STATS_MAX_DEFINE`). A schema past it
+## is sent in several calls; one call over the cap is refused whole, and no stat is declared.
+const DEFINE_LIMIT := 25
+
 ## The scope an integration needs. Named so a 403 can say which box to tick.
 const SCOPE_WRITE := "STATS_WRITE"
 const SCOPE_READ := "STATS_READ"
@@ -381,6 +385,9 @@ func flush_all() -> GSResult:
 ## changed ones move. Presentation — a name, a unit — is editorial and separate
 ## from filing, which is why this is its own call rather than folded into the
 ## first submission.
+##
+## Sent [constant DEFINE_LIMIT] stats at a time. The first refused call ends it and is the
+## result; the caller retries the whole table, which the site takes as unchanged rows.
 func define() -> GSResult:
 	if not is_available():
 		return GSResult.fail(
@@ -398,14 +405,19 @@ func define() -> GSResult:
 			"set GSStatsDef.publish on the ones the site should hold"
 		)
 
-	var result: Variant = await client.call(
-		"post_integration", DEFINE_PATH, {"stats": list}
-	)
-	if not (result is GSResult):
-		return GSResult.fail(
-			GSError.CODE_INTERNAL, "the client returned something that is not a GSResult"
+	var last: GSResult = null
+	for at in range(0, list.size(), DEFINE_LIMIT):
+		var result: Variant = await client.call(
+			"post_integration", DEFINE_PATH, {"stats": list.slice(at, at + DEFINE_LIMIT)}
 		)
-	return result as GSResult
+		if not (result is GSResult):
+			return GSResult.fail(
+				GSError.CODE_INTERNAL, "the client returned something that is not a GSResult"
+			)
+		last = result as GSResult
+		if not last.ok:
+			return last
+	return last
 
 
 # --- Reading the backbone's copy ------------------------------------------

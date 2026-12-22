@@ -12,7 +12,7 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 285
+const CHECKS := 287
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -430,6 +430,14 @@ func _test_reporter_define() -> void:
 		_check("with the wire shape", first.has("key") and not first.has("id") and first.has("kind") and first.has("unit") and first.has("decimals"))
 		_check("and the kind by name", first["kind"] is String)
 
+	var wide_schema := GSStatsSchema.new()
+	for i in GSStatsReporter.DEFINE_LIMIT + 3:
+		wide_schema.define(StringName("wide_%d" % i)).publish = true
+	var wide_backbone := FakeBackbone.new()
+	var wide := await GSStatsReporter.with_client(wide_backbone, wide_schema).define()
+	var sizes: Array = wide_backbone.calls.map(func(c: Dictionary) -> int: return (c["body"]["stats"] as Array).size())
+	_check("a schema past the site's cap is declared in several calls", wide.ok and sizes == [GSStatsReporter.DEFINE_LIMIT, 3])
+
 	var quiet := GSStatsReporter.with_client(backbone, GSStatsSchema.new())
 	quiet.schema.define(&"private")
 	var nothing := await quiet.define()
@@ -724,6 +732,9 @@ func _test_held_readings() -> void:
 		last_ok = last_ok and emits[key] == t_later.session_values(key[0]).get_value(key[1])
 	_check("held: recorded fires with each final total", last_ok and emits.size() > 4)
 	_check("held: dims are kept per cell", (later[1] as GSStatsEventFeed)._dims.size() > 0 and (now[1] as GSStatsEventFeed)._dims.size() == (later[1] as GSStatsEventFeed)._dims.size())
+	(now[1] as GSStatsEventFeed).is_bot = func(id: Variant) -> bool: return int(id) >= 100
+	var _bot_hit: bool = (now[1] as GSStatsEventFeed).report_hit(101, 1, "rifle", &"head", 5.0)
+	_check("hitzones: a bot's first hit opens its session as a bot's", t_now.session_info(&"p101")["is_bot"] == true and t_now.session_info(&"p1")["is_bot"] == false)
 	t_now.queue_free()
 	t_later.queue_free()
 	t_summed.queue_free()

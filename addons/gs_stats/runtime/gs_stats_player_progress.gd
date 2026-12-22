@@ -86,6 +86,9 @@ func _body(player_id: StringName) -> Object:
 ## The feed's callbacks, once it exists. The default keys it as [method _key] does.
 func _setup_feed(target: GSStatsEventFeed) -> void:
 	target.key_of = func(id: Variant) -> StringName: return _key(StringName(str(id)))
+	target.is_bot = func(id: Variant) -> bool:
+		var body := _body(StringName(str(id)))
+		return body != null and bool(body.get("is_bot"))
 
 
 ## A reading was filed: the game's chance to publish the rank, count a streak, and so on.

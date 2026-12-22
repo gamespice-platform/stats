@@ -29,7 +29,7 @@ func _init(tracker_: GSStatsTracker) -> void:
 	tracker = tracker_
 
 
-## Resolves an id to {key, name, bot}. A name equal to the key is no name: a bot's key is a storage id, and showing it as a name is wrong.
+## Resolves an id to {key, name, bot, is_bot}; `is_bot` makes it the meta [method GSStatsTracker.begin] takes. A name equal to the key is no name: a bot's key is a storage id, and showing it as a name is wrong.
 func actor(id: Variant) -> Dictionary:
 	var key := _key(id)
 	var label := str(name_of.call(id)) if name_of.is_valid() else ""
@@ -38,12 +38,21 @@ func actor(id: Variant) -> Dictionary:
 	if label == String(key):
 		label = ""
 	var bot := bool(is_bot.call(id)) if is_bot.is_valid() else false
-	return {"key": key, "name": label, "bot": bot}
+	return {"key": key, "name": label, "bot": bot, "is_bot": bot}
 
 
 ## The stats key of [param id]; [method actor] without the name and bot lookups a hit does not use.
 func _key(id: Variant) -> StringName:
 	return key_of.call(id) if key_of.is_valid() else StringName(str(id))
+
+
+## Opens [param key]'s row with the feed's own name and bot flag when nothing has: the tracker opens
+## one on a first reading knowing neither, and files a bot's hits as a person's.
+func _open(key: StringName, id: Variant) -> void:
+	if tracker.has_player(key):
+		return
+	var who := actor(id)
+	tracker.begin(key, who["name"], who)
 
 
 func _file(key: StringName, stat: StringName, value: float, dims: Dictionary, cell: String) -> bool:
@@ -86,6 +95,7 @@ func report_hit(shooter: Variant, victim: Variant, weapon: String, zone: StringN
 	var key := _key(shooter)
 	if key == &"" or key == _key(victim):
 		return false
+	_open(key, shooter)
 	var wname := weapon if weapon != "" else "unknown"
 	var cell := "h\n" + wname + "\n" + zone
 	var dims: Variant = _dims.get(cell)
@@ -116,6 +126,7 @@ func report_penetration(shooter: Variant, victim: Variant, weapon: String, kind:
 	var key := _key(shooter)
 	if key == &"" or key == _key(victim):
 		return false
+	_open(key, shooter)
 	var wname := weapon if weapon != "" else "unknown"
 	var cell := "p\n" + wname + "\n" + kind
 	var dims: Variant = _dims.get(cell)
@@ -136,6 +147,7 @@ func report_wall_pass(shooter: Variant, weapon: String, material: StringName, co
 	var key := _key(shooter)
 	if key == &"":
 		return false
+	_open(key, shooter)
 	var wname := weapon if weapon != "" else "unknown"
 	var cell := "w\n" + wname + "\n" + material
 	var dims: Variant = _dims.get(cell)
@@ -154,6 +166,7 @@ func report_shot_outcome(shooter: Variant, weapon: String, hit: bool) -> bool:
 	var key := _key(shooter)
 	if key == &"":
 		return false
+	_open(key, shooter)
 	var wname := weapon if weapon != "" else "unknown"
 	var cell := "s\n" + wname
 	var dims: Variant = _dims.get(cell)
