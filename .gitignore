@@ -26,3 +26,4 @@ Thumbs.db
 #   ln -s ../../gs-save/addons/gs_save addons/gs_save
 # Consumers copy it into their own project beside gs_core.
 /addons/gs_save
+/addons/gs_leaderboard

@@ -3,6 +3,7 @@ extends Node
 
 const KILLS := &"kills"
 const BEST := &"best"
+const Boards := preload("res://addons/gs_stats/runtime/gs_stats_boards.gd")
 
 var _passed := 0
 var _failed := 0
@@ -12,6 +13,15 @@ class Body:
 	extends RefCounted
 	var is_bot := false
 	var display_name := "p"
+
+
+class Site:
+	extends RefCounted
+	var posts: Array = []
+
+	func post_integration(path: String, body: Dictionary) -> GSResult:
+		posts.append([path, body])
+		return GSResult.success({})
 
 
 class Game:
@@ -27,6 +37,9 @@ class Game:
 		add_def(out, BEST, GSStatsDef.Kind.BEST, "Best", "kills", true)
 		GSStatsRank.declare(out, &"rank_score", "Rank score")
 		return out
+
+	func _board_rows() -> Array:
+		return [{"key": "t.kills", "stat": "kills", "name": "Most kills in a visit", "unit": "kills"}]
 
 	func _rank_terms() -> Array:
 		return [{"stat": "kills", "weight": 2.0}]
@@ -65,11 +78,45 @@ func _ready() -> void:
 	g.leave(&"a")
 	_check(not g.stats.has_player(&"a"), "leave ends counting")
 
+	_boards()
+
 	var off := g.set_reporting(false)
 	_check(off.ok and not g.stats.report_to_backbone, "reporting off is a success")
 
 	print("progress_selftest: %d passed, %d failed" % [_passed, _failed])
 	get_tree().quit(1 if _failed > 0 else 0)
+
+
+## What goes on a site board: a durable person's figure, once, and only while reporting is on.
+func _boards() -> void:
+	var g := Game.new()
+	add_child(g)
+	g.durable_key_fn = func(id: StringName) -> String: return "key-" + String(id) if id != &"anon" else ""
+	g.setup("", false)
+	var boards: Node = g.stats.get_node_or_null("Boards")
+
+	if not ResourceLoader.exists(Boards.MANAGER):
+		_check(boards == null, "without GameSpice Leaderboard there are no boards")
+		return
+
+	var site := Site.new()
+	boards.client = site
+
+	for id: StringName in [&"c", &"anon"]:
+		g.players[id] = Body.new()
+		g.record(id, KILLS, 2.0)
+
+	boards.submit_all()
+	_check(boards.manager.reporter.queued() == 0, "nothing goes to a board while reporting is off")
+
+	g.stats.report_to_backbone = true
+	g.leave(&"c")
+	g.leave(&"anon")
+	_check(boards.manager.reporter.queued() == 1, "a leaver with a durable key is filed, one without is not")
+	boards.manager.reporter.flush_all()
+	var entries: Array = site.posts.filter(func(p: Array) -> bool: return p[0] == "leaderboard/submit")
+	_check(entries.size() == 1 and entries[0][1]["entries"][0]["player"] == "key-c" and is_equal_approx(entries[0][1]["entries"][0]["value"], 2.0), "the board gets the key and the figure")
+	g.stats.report_to_backbone = false
 
 
 func _check(ok: bool, what: String) -> void:

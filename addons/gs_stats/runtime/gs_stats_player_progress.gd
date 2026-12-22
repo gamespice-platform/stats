@@ -7,6 +7,7 @@ extends Node
 
 const CHANNEL := "stats.progress"
 const REPORT_INTERVAL := 60.0
+const BOARDS := preload("gs_stats_boards.gd")
 const ACHIEVEMENT_TRACKER := "res://addons/gs_achievements/runtime/gs_achievement_tracker.gd"
 const ACHIEVEMENT_LINK := "res://addons/gs_achievements/runtime/gs_achievement_stats_link.gd"
 const ACHIEVEMENT_STORE_FILE := "res://addons/gs_achievements/store/gs_achievement_store_file.gd"
@@ -37,6 +38,9 @@ var _in_round: Dictionary = {}
 
 ## World id -> the key their numbers are filed under, and back. Fixed at [method record]'s first reading for them.
 var _keys: Dictionary = {}
+
+## Keys that are only a world id. Kept after [method leave], which forgets [member _keys] before the session ends.
+var _unkept: Dictionary = {}
 var _ids: Dictionary = {}
 
 var _report_timer: Timer
@@ -89,6 +93,11 @@ func _setup_feed(target: GSStatsEventFeed) -> void:
 	target.is_bot = func(id: Variant) -> bool:
 		var body := _body(StringName(str(id)))
 		return body != null and bool(body.get("is_bot"))
+
+
+## Site boards over the schema's numbers, as [method GSStatsBoards.attach] takes them. Empty means none.
+func _board_rows() -> Array:
+	return []
 
 
 ## A reading was filed: the game's chance to publish the rank, count a streak, and so on.
@@ -144,6 +153,7 @@ func setup(directory: String, report: bool) -> GSResult:
 	feed = GSStatsEventFeed.new(stats)
 	_setup_feed(feed)
 	_make_rank()
+	var _boards := BOARDS.attach(stats, _board_rows(), _board_accepts)
 
 	var counted := stats.start()
 
@@ -203,6 +213,11 @@ func _make_achievements(catalogue: Object, directory: String, report: bool) -> G
 
 	var linked: GSResult = link.start()
 	return linked.wrap("%s's stats-to-achievements link" % _label())
+
+
+## A key with no durable identity behind it (the world's own id) names nobody the next server knows, so it goes on no board.
+func _board_accepts(key: StringName) -> bool:
+	return not _unkept.has(key)
 
 
 ## Files one reading for one person, and starts counting for them the first time.
@@ -282,6 +297,10 @@ func _key(player_id: StringName) -> StringName:
 
 	_keys[player_id] = key
 	_ids[key] = player_id
+
+	if key == player_id:
+		_unkept[key] = true
+
 	return key
 
 

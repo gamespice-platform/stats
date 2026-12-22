@@ -47,6 +47,9 @@ const CELL_KEYS_KEPT := 4096
 ## Emitted when a reading is recorded. [param value] is the session value after it.
 signal recorded(player_id: StringName, stat_id: StringName, value: float)
 
+## Emitted before a player's session closes, while [method session_values] still answers for them.
+signal session_ending(player_id: StringName)
+
 ## Emitted when a player's session closes, with its row (id, player, server, map, joined, left, duration).
 signal session_ended(session: Dictionary)
 
@@ -244,6 +247,7 @@ func end(player_id: StringName) -> GSStatsValues:
 	if not _players.has(player_id):
 		return GSStatsValues.new()
 	_settle(player_id)
+	session_ending.emit(player_id)
 	if _tally != null:
 		_tally.drop(player_id)
 	var row: Dictionary = _players[player_id]
