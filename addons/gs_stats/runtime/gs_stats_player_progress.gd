@@ -8,7 +8,6 @@ extends Node
 const CHANNEL := "stats.progress"
 const REPORT_INTERVAL := 60.0
 const BOARDS := preload("gs_stats_boards.gd")
-const NO_BOARDS: Array[Dictionary] = []
 const ACHIEVEMENT_TRACKER := "res://addons/gs_achievements/runtime/gs_achievement_tracker.gd"
 const ACHIEVEMENT_LINK := "res://addons/gs_achievements/runtime/gs_achievement_stats_link.gd"
 const ACHIEVEMENT_STORE_FILE := "res://addons/gs_achievements/store/gs_achievement_store_file.gd"
@@ -39,10 +38,10 @@ var _in_round: Dictionary = {}
 
 ## World id -> the key their numbers are filed under, and back. Fixed at [method record]'s first reading for them.
 var _keys: Dictionary = {}
+var _ids: Dictionary = {}
 
 ## Keys that are only a world id. Kept after [method leave], which forgets [member _keys] before the session ends.
-var _unkept: Dictionary = {}
-var _ids: Dictionary = {}
+var _unkept: Dictionary[StringName, bool] = {}
 
 var _report_timer: Timer
 
@@ -96,9 +95,9 @@ func _setup_feed(target: GSStatsEventFeed) -> void:
 		return body != null and bool(body.get("is_bot"))
 
 
-## Site boards over the schema's numbers, as [method GSStatsBoards.attach] takes them. Empty means none.
-func _board_rows() -> Array[Dictionary]:
-	return NO_BOARDS
+## Site boards over the schema's numbers, as [method GSStatsBoards.attach] takes them. Null means none.
+func _board_rows() -> Variant:
+	return null
 
 
 ## A reading was filed: the game's chance to publish the rank, count a streak, and so on.

@@ -47,8 +47,8 @@ static func definitions(of: Array) -> Array:
 
 
 ## Puts boards on [param tracker], as its child. Null when there are no rows or no GameSpice Leaderboard.
-static func attach(tracker: GSStatsTracker, of: Array, accept: Callable = Callable()) -> Node:
-	if tracker == null or of.is_empty() or not ResourceLoader.exists(MANAGER):
+static func attach(tracker: GSStatsTracker, of: Variant, accept: Callable = Callable()) -> Node:
+	if tracker == null or not (of is Array) or (of as Array).is_empty() or not ResourceLoader.exists(MANAGER):
 		return null
 
 	var made: Node = load("res://addons/gs_stats/runtime/gs_stats_boards.gd").new()
