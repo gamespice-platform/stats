@@ -689,7 +689,7 @@ func _test_held_readings() -> void:
 	# GS_SIM_REQUIRE_NATIVE=1) a library without the class fails here instead of testing the script twice.
 	var expected := OS.get_environment("GS_SIM_REQUIRE_NATIVE") == "1" or FileAccess.file_exists("res://addons/gs_sim/gs_sim.gdextension")
 	var held_native := (summed[0] as GSStatsTracker)._tally != null
-	_check("held: GameSpice Sim sums the readings (%s)" % ("expected" if expected else "no gs-sim here"), held_native or not expected)
+	_check("held: GameSpice Sim sums the readings (%s)" % ("expected" if expected else "no gs-sim here"), held_native or (not expected and OS.has_environment("CI")))
 	var emits: Dictionary = {}
 	later[0].recorded.connect(func(p: StringName, s: StringName, v: float) -> void:
 		emits[[p, s]] = v)
