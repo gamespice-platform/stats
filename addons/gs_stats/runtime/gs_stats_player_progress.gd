@@ -103,8 +103,9 @@ func set_reporting(on: bool) -> GSResult:
 	if stats == null:
 		return GSResult.fail(GSError.CODE_STATE, "There is no stats tracker.")
 
+	# Achievements report only where stats can: both go through the server's one backbone client.
 	if achievements != null:
-		achievements.report_to_backbone = on
+		achievements.report_to_backbone = on and stats.reporter.is_available()
 
 	if not on:
 		stats.report_to_backbone = false
@@ -115,7 +116,7 @@ func set_reporting(on: bool) -> GSResult:
 
 	if not stats.reporter.is_available():
 		stats.report_to_backbone = false
-		GSLog.warn(CHANNEL, "stats reporting needs a backbone client with STATS_WRITE; staying off")
+		GSLog.info(CHANNEL, "stats reporting needs a backbone client with STATS_WRITE; staying off")
 		return GSResult.fail(GSError.CODE_STATE, "No backbone client to report stats through.")
 
 	if _report_timer == null:
