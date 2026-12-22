@@ -2,7 +2,7 @@ extends Node
 
 ## The site's leaderboards over a [GSStatsTracker]: on the server, each person's figure for this visit is filed on the board it names, every [constant SUBMIT_INTERVAL] and as they leave. The site keeps a player's best, so a board reads "most in one visit" (or "best" for a best or a fewest).
 ## Attach with [method attach]. A row is `{"key", "stat", "name"}` plus optional `"description"`, `"unit"`, `"kind"` ("SCORE" default, "POINTS", "PENALTY", "TIME"), `"decimals"`.
-## Nothing is sent while the tracker's [member GSStatsTracker.report_to_backbone] is off, and never for a bot. GameSpice Leaderboard is loaded by path, so a game without it still parses this file and has no boards.
+## Nothing is sent while the tracker's [member GSStatsTracker.report_to_backbone] is off, and never for a bot or a nameless seat. GameSpice Leaderboard is loaded by path, so a game without it still parses this file and has no boards.
 
 const CHANNEL := "stats.boards"
 const MANAGER := "res://addons/gs_leaderboard/runtime/gs_leaderboard_manager.gd"
@@ -96,9 +96,15 @@ func submit_all() -> void:
 		submit_player(key)
 
 
+## A nameless seat's key (`u<userid>`, GameSpice Game's fallback): it is someone else's after a restart, so it holds no board row.
+static func is_seat_key(key: StringName) -> bool:
+	var text := String(key)
+	return text.begins_with("u") and text.substr(1).get_slice("-", 0).is_valid_int()
+
+
 ## Files what [param key] has this visit. A zero is nothing earned (and would top a fewest board for ever).
 func submit_player(key: StringName) -> void:
-	if not _reporting() or (accepts.is_valid() and not bool(accepts.call(key))):
+	if not _reporting() or is_seat_key(key) or (accepts.is_valid() and not bool(accepts.call(key))):
 		return
 
 	var session := stats.session_info(key)

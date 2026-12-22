@@ -89,6 +89,7 @@ func _ready() -> void:
 
 ## What goes on a site board: a durable person's figure, once, and only while reporting is on.
 func _boards() -> void:
+	_check(Boards.is_seat_key(&"u12") and Boards.is_seat_key(&"u12-7") and not Boards.is_seat_key(&"key-c") and not Boards.is_seat_key(&"ulf"), "a nameless seat's key is told from a durable one")
 	var g := Game.new()
 	add_child(g)
 	g.durable_key_fn = func(id: StringName) -> String: return "key-" + String(id) if id != &"anon" else ""
