@@ -8,6 +8,7 @@ extends Node
 const CHANNEL := "stats.progress"
 const REPORT_INTERVAL := 60.0
 const BOARDS := preload("gs_stats_boards.gd")
+const NO_BOARDS: Array[Dictionary] = []
 const ACHIEVEMENT_TRACKER := "res://addons/gs_achievements/runtime/gs_achievement_tracker.gd"
 const ACHIEVEMENT_LINK := "res://addons/gs_achievements/runtime/gs_achievement_stats_link.gd"
 const ACHIEVEMENT_STORE_FILE := "res://addons/gs_achievements/store/gs_achievement_store_file.gd"
@@ -96,8 +97,8 @@ func _setup_feed(target: GSStatsEventFeed) -> void:
 
 
 ## Site boards over the schema's numbers, as [method GSStatsBoards.attach] takes them. Empty means none.
-func _board_rows() -> Array:
-	return []
+func _board_rows() -> Array[Dictionary]:
+	return NO_BOARDS
 
 
 ## A reading was filed: the game's chance to publish the rank, count a streak, and so on.

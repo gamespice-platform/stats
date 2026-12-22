@@ -38,7 +38,7 @@ class Game:
 		GSStatsRank.declare(out, &"rank_score", "Rank score")
 		return out
 
-	func _board_rows() -> Array:
+	func _board_rows() -> Array[Dictionary]:
 		return [{"key": "t.kills", "stat": "kills", "name": "Most kills in a visit", "unit": "kills"}]
 
 	func _rank_terms() -> Array:
