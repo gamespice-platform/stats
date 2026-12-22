@@ -12,7 +12,7 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 287
+const CHECKS := 288
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -685,6 +685,11 @@ func _test_held_readings() -> void:
 	GSStatsTally.native = true
 	# The same as `later` in a project without GameSpice Sim.
 	var summed := _feed_tracker(true)
+	# Skipping GameSpice Sim's sums is only right where there is none: with the addon in the project (or
+	# GS_SIM_REQUIRE_NATIVE=1) a library without the class fails here instead of testing the script twice.
+	var expected := OS.get_environment("GS_SIM_REQUIRE_NATIVE") == "1" or FileAccess.file_exists("res://addons/gs_sim/gs_sim.gdextension")
+	var held_native := (summed[0] as GSStatsTracker)._tally != null
+	_check("held: GameSpice Sim sums the readings (%s)" % ("expected" if expected else "no gs-sim here"), held_native or not expected)
 	var emits: Dictionary = {}
 	later[0].recorded.connect(func(p: StringName, s: StringName, v: float) -> void:
 		emits[[p, s]] = v)
