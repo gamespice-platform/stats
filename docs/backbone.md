@@ -9,7 +9,7 @@
 ## Three properties, each the answer to a lost report
 
 - **Coalesced, by player.** A player who scored forty times between flushes is one row saying forty. The queue is bounded by *players*, not readings, and past the bound the oldest player is dropped; an active player is re-inserted at the newest end on every reading, so the row somebody is waiting to see is the last to go.
-- **A failed flush keeps the queue.** Rows are removed only after the backbone said yes; re-queueing on failure would reorder against a flush already in progress. A 403 is logged with the scope it needs (`STATS_WRITE`) rather than retried in the log's face, and kept.
+- **A failed flush keeps the queue.** Rows are removed only after the backbone said yes; re-queueing on failure would reorder against a flush already in progress. A 403 is logged with the scope it needs (`STATS_WRITE`) rather than retried in the log's face, and kept. The exception is a batch the site calls invalid (400, 413, 422): it would be refused for ever and hold back every later one, so it is dropped with an error in the log and counted in `dropped`. A 400 for a wrong clock is not one of these. A batch carries at most 1000 values (totals and cells), the site's limit; a player with more is sent in several.
 - **Publishing is opt-in per stat.** `GSStatsDef.publish` is off by default, so a game counts something privately by leaving it alone. An unpublished or undeclared stat in a reading is skipped with a warning the first time, because the backbone would refuse the whole batch for it.
 
 ## Which credential

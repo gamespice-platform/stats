@@ -58,6 +58,15 @@ const SCOPE_READ := "STATS_READ"
 ## Sessions per request, as the site caps them.
 const SESSION_LIMIT := 200
 
+## Values (totals and breakdown cells together) per request; the site drops the rest of a batch.
+const CELL_LIMIT := 1000
+
+## Longest name, map or player id the site stores.
+const LABEL_LIMIT := 64
+
+## What the site's player key is made of; one other character refuses the whole batch.
+const KEY_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-"
+
 const PLAYER_PATH := "stats/player"
 const TOP_PATH := "stats/top"
 
@@ -102,6 +111,9 @@ var kill_cap: int = 2000
 var sent: int = 0
 var dropped: int = 0
 var failures: int = 0
+
+## Readings the site would not take out of batches it accepted.
+var refused: int = 0
 var last_error: String = ""
 
 
@@ -121,11 +133,28 @@ func is_available() -> bool:
 
 ## Whether an id may be filed as a player.
 static func is_player_id(candidate: String) -> bool:
-	if candidate.strip_edges() == "" or candidate.length() > 64:
+	if candidate == "" or candidate.length() > LABEL_LIMIT or candidate.begins_with(ACCOUNT_PREFIX):
 		return false
-	if candidate.begins_with(ACCOUNT_PREFIX):
-		return false
+	for i in candidate.length():
+		if not KEY_CHARS.contains(candidate[i]):
+			return false
 	return true
+
+
+## [param text] cut to [param limit] UTF-16 units, which is how the site measures it (an emoji is two).
+static func clip(text: String, limit: int = LABEL_LIMIT) -> String:
+	var out := text.substr(0, limit)
+	while out.to_utf16_buffer().size() > limit * 2:
+		out = out.left(-1)
+	return out
+
+
+## Whether the site judged the request itself wrong, so the same body fails for ever. A wrong clock
+## or a reused nonce is also a 400, whose body says only "Unauthorized."; that one passes.
+static func is_refusal(error: GSError) -> bool:
+	if error.http_status == 400:
+		return not error.detail.contains("Unauthorized.")
+	return error.http_status == 413 or error.http_status == 422
 
 
 ## Queues a player's readings. Coalesced into what is already held for them.
@@ -180,7 +209,7 @@ func queue(
 	# moves to the newest end and is the last to be dropped.
 	_queue.erase(qkey)
 	_queue[qkey] = {
-		"player": String(player_id), "name": player_name.substr(0, 64), "values": values,
+		"player": String(player_id), "name": clip(player_name), "values": values,
 		"bot": bool(meta.get("bot", false)), "session": session, "user": str(meta.get("user", "")),
 	}
 
@@ -235,11 +264,12 @@ func queued() -> int:
 ## Records a session opening or closing; the newest row for an id wins. Sent with the next batch.
 func note_session(row: Dictionary, player_name: String = "") -> void:
 	var sid := str(row.get("session", ""))
-	if sid == "":
+	var player := str(row.get("player", ""))
+	if sid == "" or not is_player_id(player):
 		return
 	var wire := {
-		"session": wire_session_id(sid), "player": str(row.get("player", "")), "bot": bool(row.get("is_bot", false)),
-		"name": player_name.substr(0, 64), "map": str(row.get("map", "")).substr(0, 64),
+		"session": wire_session_id(sid), "player": player, "bot": bool(row.get("is_bot", false)),
+		"name": clip(player_name), "map": clip(str(row.get("map", ""))),
 		"joined": int(row.get("joined", 0)), "left": int(row["left"]) if row.has("left") else null,
 	}
 	sid = wire["session"]
@@ -253,15 +283,15 @@ func note_session(row: Dictionary, player_name: String = "") -> void:
 func note_kill(kill: Dictionary) -> bool:
 	var killer := str(kill.get("killer", ""))
 	var victim := str(kill.get("victim", ""))
-	if killer == "" or victim == "" or killer == victim:
+	if killer == victim or not is_player_id(killer) or not is_player_id(victim):
 		return false
 	_kills.append({
-		"killer": killer.substr(0, 64), "victim": victim.substr(0, 64),
-		"killer_name": str(kill.get("killer_name", "")).substr(0, 64),
-		"victim_name": str(kill.get("victim_name", "")).substr(0, 64),
+		"killer": killer, "victim": victim,
+		"killer_name": clip(str(kill.get("killer_name", ""))),
+		"victim_name": clip(str(kill.get("victim_name", ""))),
 		"killer_bot": bool(kill.get("killer_bot", false)), "victim_bot": bool(kill.get("victim_bot", false)),
-		"weapon": str(kill.get("weapon", "")).substr(0, 48), "map": str(kill.get("map", "")).substr(0, 64),
-		"mode": str(kill.get("mode", "")).substr(0, 32), "t": int(kill.get("t", 0)),
+		"weapon": clip(str(kill.get("weapon", "")), 48), "map": clip(str(kill.get("map", ""))),
+		"mode": clip(str(kill.get("mode", "")), 32), "t": int(kill.get("t", 0)),
 		"headshot": bool(kill.get("headshot", false)),
 	})
 	while _kills.size() > kill_cap:
@@ -286,7 +316,8 @@ func _ended(result: GSResult) -> GSResult:
 	return result
 
 
-## Sends up to [member batch_limit] players. Removes them only on success.
+## Sends up to [member batch_limit] players. Removes them on success, or when the site refused
+## the batch for good: kept, it would hold back every later one.
 ## One post runs at a time: a call made meanwhile gets that one's result. Two would post the same batch
 ## twice, and the later answer could clear a batch that was never sent.
 func flush() -> GSResult:
@@ -327,6 +358,11 @@ func flush() -> GSResult:
 			# GSBackboneClient.is_backoff: no call went out, the client is pausing after
 			# earlier failures (it logged those). The queue is kept; the next tick retries.
 			pass
+		elif is_refusal(typed.error):
+			dropped += count
+			GSLog.error(CHANNEL, "the backbone refused a batch as invalid; dropping it", {
+				"why": typed.error.message, "detail": typed.error.detail.left(300), "players": count})
+			_settle_inflight()
 		elif typed.error.http_status == 403:
 			# Will not fix itself; retrying it for ever only fills the log.
 			GSLog.warn(
@@ -342,11 +378,8 @@ func flush() -> GSResult:
 			)
 		return _ended(typed)
 
-	for s in _inflight.get("sessions", []):
-		# Kept when it changed meanwhile (an open session that has since closed).
-		if _sessions.get(s["session"]) == s:
-			_sessions.erase(s["session"])
-	_inflight = {}
+	_settle_inflight()
+	_note_refused(typed.value)
 	sent += count
 	last_error = ""
 
@@ -354,13 +387,44 @@ func flush() -> GSResult:
 	return _ended(GSResult.success(count))
 
 
+## Forgets the batch in flight and the sessions it carried.
+func _settle_inflight() -> void:
+	if _inflight.is_empty():
+		return
+	for s: Dictionary in _inflight["sessions"]:
+		# Kept when it changed meanwhile (an open session that has since closed).
+		if _sessions.get(s["session"]) == s:
+			_sessions.erase(s["session"])
+	_inflight.clear()
+
+
+## Counts what an accepted batch still lost, and says so the first time and every hundredth.
+func _note_refused(reply: Variant) -> void:
+	if not (reply is Dictionary and reply.has("refused") and reply["refused"] is Array):
+		return
+	var list: Array = reply["refused"]  # perf-lint: allow untyped_array decoded JSON
+	if list.is_empty():
+		return
+	if refused == 0 or refused / 100 != (refused + list.size()) / 100:
+		GSLog.warn(CHANNEL, "the backbone refused some readings", {"first": list[0], "count": list.size()})  # perf-lint: allow alloc once per hundred refusals
+	refused += list.size()
+
+
 ## Moves up to one batch out of the queues into [member _inflight], so a retry resends the same body.
 func _freeze_batch() -> void:
-	var ids: Array = _queue.keys()
 	var players: Array = []
-	for i in range(mini(ids.size(), batch_limit)):
-		var row: Dictionary = _queue[ids[i]]
+	var room := CELL_LIMIT
+	for qkey: String in _queue.keys():
+		var row: Dictionary = _queue[qkey]
 		var vals: GSStatsValues = row["values"]
+		var count := vals.values.size() + vals.cells.size()
+		if players.size() >= batch_limit or (count > room and not players.is_empty()):
+			break
+		if count > room:
+			vals = vals.take(room)  # one player over the limit; the rest stays queued
+		else:
+			_queue.erase(qkey)
+		room -= count
 		var entry := {
 			"player": str(row["player"]), "bot": bool(row["bot"]), "name": str(row["name"]),
 			"stats": vals.to_dictionary(),
@@ -372,7 +436,6 @@ func _freeze_batch() -> void:
 		if not vals.cells.is_empty():
 			entry["by"] = vals.to_by()
 		players.append(entry)
-		_queue.erase(ids[i])
 	var frozen: Array = []
 	for sid in _sessions.keys().slice(0, SESSION_LIMIT):
 		frozen.append(_sessions[sid].duplicate())
@@ -385,15 +448,20 @@ func _freeze_batch() -> void:
 	}
 
 
-## Flushes until the queue is empty or a flush fails.
+## Flushes until the queue is empty or a flush fails. A batch refused for good is gone, so the
+## rest still goes out; its failure is the result.
 func flush_all() -> GSResult:
 	var total := 0
+	var lost: GSResult = null
 	while _has_work():
 		var res := await flush()
-		if not res.ok:
+		if res.ok:
+			total += int(res.value)
+		elif is_refusal(res.error):
+			lost = res
+		else:
 			return res
-		total += int(res.value)
-	return GSResult.success(total)
+	return lost if lost != null else GSResult.success(total)
 
 
 ## Declares the schema's published stats to the backbone.
@@ -522,6 +590,7 @@ func describe() -> Dictionary:
 		"sent": sent,
 		"dropped": dropped,
 		"failures": failures,
+		"refused": refused,
 		"last_error": last_error,
 	}
 

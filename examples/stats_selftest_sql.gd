@@ -47,9 +47,52 @@ func _check_one_flush_at_a_time() -> void:
 	_check("both callers get the one result", done.size() == 2 and done[0].ok and done[1].ok and reporter.queued() == 0)
 
 
+## A batch the site calls invalid must not hold back the ones behind it; any other failure keeps it.
+func _check_refused_batch() -> void:
+	var site := FakeBackbone.new()
+	var reporter := GSStatsReporter.with_client(site, _make_schema())
+	reporter.queue(&"p1", "Ada", {"kills": 1})
+	site.fail = true
+	site.status = 500
+	await reporter.flush()
+	_check("a server fault keeps the batch", reporter.queued() == 1 and reporter.dropped == 0)
+	site.status = 400
+	var res := await reporter.flush_all()
+	_check("a batch refused as invalid is dropped and counted", not res.ok and reporter.queued() == 0 and reporter.dropped == 1)
+	var clock := GSError.make(GSError.CODE_HTTP, "refused", "Unauthorized.")
+	clock.http_status = 400
+	_check("a wrong clock is not a refusal", not GSStatsReporter.is_refusal(clock))
+
+
+func _check_wire_limits() -> void:
+	var site := FakeBackbone.new()
+	var reporter := GSStatsReporter.with_client(site, _make_schema())
+	_check("an id the site's key cannot hold is refused", not reporter.queue(&"a b", "Ada", {"kills": 1}).ok
+		and not reporter.note_kill({"killer": "a b", "victim": "p2", "t": 1}))
+	_check("a name is cut by UTF-16 units", GSStatsReporter.clip("\U01F600".repeat(40)).length() == 32)
+	var cells := {}
+	for i in 1500:
+		cells["kills|weapon:w%d" % i] = 1.0
+	reporter.queue(&"p1", "Ada", {"kills": 1500}, {}, cells)
+	reporter.queue(&"p2", "Bob", {"kills": 1})
+	var res := await reporter.flush_all()
+	var weapons := 0
+	var most := 0
+	for call in site.calls:
+		var held := 0
+		for row: Dictionary in call["body"]["players"]:
+			var by: Dictionary = row.get("by", {}).get("weapon", {})
+			weapons += by.size()
+			held += by.size() + row["stats"].size()
+		most = maxi(most, held)
+	_check("a batch stays within the site's value limit and loses none", res.ok and weapons == 1500 and most <= GSStatsReporter.CELL_LIMIT)
+
+
 func _test_sql_store() -> void:
 	_section("lifetime store in SQL, against a driver that records")
 	_check_one_flush_at_a_time()
+	await _check_refused_batch()
+	await _check_wire_limits()
 
 	_check("the table spec is valid", GSSqlSchema.validate(GSStatsSqlSchema.table_spec()).ok)
 

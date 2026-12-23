@@ -132,6 +132,18 @@ func merge_from(other: GSStatsValues, schema: GSStatsSchema) -> void:
 		cells[key] = def.merge(float(cells.get(key, 0.0)), float(other.cells[key]), cells.has(key))
 
 
+## Moves up to [param limit] entries out into a new set, totals first, and keeps the rest.
+func take(limit: int) -> GSStatsValues:
+	var out := GSStatsValues.new()
+	for id in values.keys().slice(0, limit):
+		out.values[id] = values[id]
+		values.erase(id)
+	for key in cells.keys().slice(0, limit - out.values.size()):
+		out.cells[key] = cells[key]
+		cells.erase(key)
+	return out
+
+
 ## A copy, with string keys, for a JSON body.
 func to_dictionary() -> Dictionary:
 	var out := {}
