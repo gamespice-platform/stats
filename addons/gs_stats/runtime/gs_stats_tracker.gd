@@ -200,6 +200,9 @@ func _exit_tree() -> void:
 	if not _started or (not report_to_backbone and store == null):
 		return
 	_checkpoint_all()
+	if report_to_backbone:
+		# Before anything is awaited: a process that is quitting may not live to see an answer.
+		reporter.save_pending()
 	if store != null:
 		# Awaited, like the reporter's: a server that stops between flushes does not lose
 		# the last interval of everybody's lifetime totals either.

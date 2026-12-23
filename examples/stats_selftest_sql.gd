@@ -1,4 +1,4 @@
-extends "res://examples/stats_selftest_base.gd"
+extends "res://examples/stats_selftest_report.gd"
 
 ## The SQL store section of the suite, against a driver that records.
 

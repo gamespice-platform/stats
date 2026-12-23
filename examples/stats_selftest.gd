@@ -12,13 +12,13 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 296
+const CHECKS := 304
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
 ## bailed out early after a failed guard is counted as not finished on purpose. The CHECKS
 ## total is the other half — see docs/testing.md.
-const SECTIONS := 22
+const SECTIONS := 24
 
 
 func _ready() -> void:
@@ -48,6 +48,8 @@ func _run() -> void:
 	_test_v2_declarations()
 	_test_cells_and_events()
 	await _test_batch_ids()
+	await _test_refused_row()
+	await _test_saved_report()
 	await _test_v2_submit()
 	await _test_site_contract()
 	await _test_kills()

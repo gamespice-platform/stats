@@ -67,6 +67,21 @@ const LABEL_LIMIT := 64
 ## What the site's player key is made of; one other character refuses the whole batch.
 const KEY_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-"
 
+## The rows a batch is made of, in the order a split sends them.
+const BATCH_KINDS: Array[String] = ["sessions", "players", "kills"]
+
+## Refusals in a row, with nothing accepted between, after which a batch is dropped whole instead of split.
+const REFUSED_RUN := 16
+
+## The site remembers a batch for a day; one a killed process may have sent is not repeated past this.
+const RESEND_SEC := 20 * 3600
+
+## Batches kept from killed processes; the oldest go first.
+const WAITING_LIMIT := 64
+
+## GSSpool, loaded by path: an older GameSpice Core without it only means nothing is saved.
+const SPOOL := "res://addons/gs_core/core/gs_spool.gd"
+
 const PLAYER_PATH := "stats/player"
 const TOP_PATH := "stats/top"
 
@@ -229,6 +244,12 @@ func queue(
 
 ## The batch sent and not yet acknowledged: resent unchanged, under the same id, until it is.
 var _inflight: Dictionary = {}
+
+## Frozen batches to send before a new one: the parts of a refused batch, and what a killed process left.
+var _waiting: Array[Dictionary] = []
+var _refused_run: int = 0
+var _spool: RefCounted = null
+var _spool_checked := false
 var _batch_seq: int = 0
 
 
@@ -254,11 +275,19 @@ static func _uuid_from(b: PackedByteArray) -> String:
 
 
 func pending_kills() -> int:
-	return _kills.size() + int(_inflight.get("kills", []).size())
+	return _kills.size() + _frozen("kills")
 
 
 func queued() -> int:
-	return _queue.size() + int(_inflight.get("players", []).size())
+	return _queue.size() + _frozen("players")
+
+
+## Rows of [param kind] in the batches frozen and not yet accepted.
+func _frozen(kind: String) -> int:
+	var out := int(_inflight.get(kind, []).size())  # perf-lint: allow alloc read once per report
+	for batch in _waiting:
+		out += int(batch[kind].size())
+	return out
 
 
 ## Records a session opening or closing; the newest row for an id wins. Sent with the next batch.
@@ -301,7 +330,108 @@ func note_kill(kill: Dictionary) -> bool:
 
 
 func _has_work() -> bool:
-	return not _queue.is_empty() or not _inflight.is_empty() or not _sessions.is_empty() or not _kills.is_empty()
+	return not (_queue.is_empty() and _inflight.is_empty() and _waiting.is_empty() and _sessions.is_empty() and _kills.is_empty())
+
+
+## Saves what is not yet accepted, for the next start to send if this process is killed. Every flush does it
+## before it posts; call it when the process is about to end.
+func save_pending() -> void:
+	_attach_spool()
+	if _spool == null:
+		return
+	if not _has_work():
+		_spool.call("save", {})
+		return
+	var batches: Array[Dictionary] = _waiting.duplicate()
+	if not _inflight.is_empty():
+		batches.push_front(_inflight)
+	var rows: Array[Dictionary] = []
+	for row: Dictionary in _queue.values():
+		var kept: Dictionary = row.duplicate()  # perf-lint: allow untyped_array a wire row
+		var values: GSStatsValues = row["values"]
+		kept["values"] = values.to_dictionary().merged(values.cells)
+		rows.append(kept)
+	_spool.call("save", {"batches": batches, "rows": rows, "sessions": _sessions, "kills": _kills})
+
+
+## Finds the saved state of killed processes the first time there is a client, which names whose it is.
+func _attach_spool() -> void:
+	if _spool_checked or not is_available():
+		return
+	_spool_checked = true
+	if not ResourceLoader.exists(SPOOL):
+		return
+	_spool = (load(SPOOL) as GDScript).call("for_client", "stats", client)
+	while _spool != null:
+		var state: Dictionary = _spool.call("recover")  # perf-lint: allow untyped_array a decoded file
+		if state.is_empty():
+			return
+		_load_saved(state)
+		save_pending()
+		GSLog.info(CHANNEL, "sending what an ended process had not reported", {"batches": _waiting.size()})
+
+
+## Puts a saved state in front of this process's own rows, as batches. One that may have been sent keeps its id.
+func _load_saved(state: Dictionary) -> void:  # perf-lint: allow untyped_array a decoded file
+	var oldest := Time.get_unix_time_from_system() - RESEND_SEC
+	for batch: Dictionary in state.get("batches", []):
+		if float(batch.get("sent_at", INF)) < oldest:
+			_report_lost(batch, "a batch from an ended process is too old to repeat safely; dropping it")
+		else:
+			_waiting.append(batch)
+
+	var mine := [_queue, _sessions, _kills]
+	_queue = {}
+	for row: Dictionary in state.get("rows", []):
+		row["values"] = GSStatsValues.from_dictionary(row["values"])
+		_queue[str(_queue.size())] = row
+	_sessions = state.get("sessions", {})
+	_kills = state.get("kills", [])
+	while not (_queue.is_empty() and _sessions.is_empty() and _kills.is_empty()):
+		_waiting.append(_freeze_batch())
+		for s: Dictionary in _waiting.back()["sessions"]:
+			_sessions.erase(s["session"])
+	_queue = mine[0]
+	_sessions = mine[1]
+	_kills = mine[2]
+	while _waiting.size() > WAITING_LIMIT:
+		_report_lost(_waiting.pop_front(), "too many batches from ended processes; dropping the oldest")
+
+
+## Counts a batch's rows as lost, and says why.
+func _report_lost(batch: Dictionary, message: String, error: GSError = null) -> void:  # perf-lint: allow untyped_array a wire body
+	var rows := 0
+	for kind in BATCH_KINDS:
+		rows += int(batch[kind].size())
+	dropped += rows
+	GSLog.error(CHANNEL, message, {"rows": rows, "why": error.message if error != null else "",
+		"detail": error.detail.left(300) if error != null else ""})
+
+
+## Replaces a refused batch by smaller ones under new ids (one kind of row each, then halves), so only the row the
+## site refuses is lost. False when there is nothing left to split, or nothing at all is being accepted.
+func _split_inflight() -> bool:
+	_refused_run += 1
+	var parts: Array[Dictionary] = []  # perf-lint: allow alloc only on a refusal
+	for kind in BATCH_KINDS:
+		if not _inflight[kind].is_empty():
+			parts.append(_make_batch({kind: _inflight[kind]}))  # perf-lint: allow alloc only on a refusal
+	if parts.size() == 1:
+		for kind in BATCH_KINDS:
+			var rows: Array = _inflight[kind]  # perf-lint: allow untyped_array wire rows
+			if rows.size() > 1:
+				var half := rows.size() / 2
+				parts = [_make_batch({kind: rows.slice(0, half)}), _make_batch({kind: rows.slice(half)})]  # perf-lint: allow alloc only on a refusal
+	if parts.size() < 2 or _refused_run > REFUSED_RUN:
+		return false
+	parts.append_array(_waiting)
+	_waiting = parts
+	_inflight.clear()
+	return true
+
+
+func _make_batch(rows: Dictionary) -> Dictionary:  # perf-lint: allow untyped_array a wire body
+	return {"batch": new_uuid(), "sessions": [], "players": [], "kills": []}.merged(rows, true)
 
 
 ## Emitted with the result when a post has been answered; a flush asked for meanwhile waits on it.
@@ -316,13 +446,14 @@ func _ended(result: GSResult) -> GSResult:
 	return result
 
 
-## Sends up to [member batch_limit] players. Removes them on success, or when the site refused
-## the batch for good: kept, it would hold back every later one.
+## Sends up to [member batch_limit] players and removes them on success. A batch the site refused for good is
+## split and its parts are sent next, until the one row it refuses is alone and dropped.
 ## One post runs at a time: a call made meanwhile gets that one's result. Two would post the same batch
 ## twice, and the later answer could clear a batch that was never sent.
 func flush() -> GSResult:
 	if _posting:
 		return await flush_ended
+	_attach_spool()
 	if not _has_work():
 		return GSResult.success(0)
 
@@ -334,7 +465,9 @@ func flush() -> GSResult:
 		)
 
 	if _inflight.is_empty():
-		_freeze_batch()
+		_inflight = _freeze_batch() if _waiting.is_empty() else _waiting.pop_front()
+	_inflight["sent_at"] = _inflight.get("sent_at", int(Time.get_unix_time_from_system()))
+	save_pending()
 	var count: int = _inflight["players"].size()
 
 	var body := {"v": 2, "batch": _inflight["batch"], "sessions": _inflight["sessions"], "players": _inflight["players"]}
@@ -359,10 +492,11 @@ func flush() -> GSResult:
 			# earlier failures (it logged those). The queue is kept; the next tick retries.
 			pass
 		elif is_refusal(typed.error):
-			dropped += count
-			GSLog.error(CHANNEL, "the backbone refused a batch as invalid; dropping it", {
-				"why": typed.error.message, "detail": typed.error.detail.left(300), "players": count})
+			if _split_inflight():
+				return _ended(GSResult.success(0))
+			_report_lost(_inflight, "the backbone refused a batch as invalid; dropping it", typed.error)
 			_settle_inflight()
+			save_pending()
 		elif typed.error.http_status == 403:
 			# Will not fix itself; retrying it for ever only fills the log.
 			GSLog.warn(
@@ -378,7 +512,10 @@ func flush() -> GSResult:
 			)
 		return _ended(typed)
 
+	_refused_run = 0
 	_settle_inflight()
+	if not _has_work():
+		save_pending()
 	_note_refused(typed.value)
 	sent += count
 	last_error = ""
@@ -410,8 +547,8 @@ func _note_refused(reply: Variant) -> void:
 	refused += list.size()
 
 
-## Moves up to one batch out of the queues into [member _inflight], so a retry resends the same body.
-func _freeze_batch() -> void:
+## Moves up to one batch out of the queues, for [member _inflight], so a retry resends the same body.
+func _freeze_batch() -> Dictionary:
 	var players: Array = []
 	var room := CELL_LIMIT
 	for qkey: String in _queue.keys():
@@ -442,10 +579,7 @@ func _freeze_batch() -> void:
 	var kills: Array = _kills.slice(0, KILL_LIMIT)
 	_kills = _kills.slice(kills.size())
 	_batch_seq += 1
-	_inflight = {
-		"batch": new_uuid(),
-		"players": players, "sessions": frozen, "kills": kills,
-	}
+	return _make_batch({"players": players, "sessions": frozen, "kills": kills})
 
 
 ## Flushes until the queue is empty or a flush fails. A batch refused for good is gone, so the
@@ -453,6 +587,7 @@ func _freeze_batch() -> void:
 func flush_all() -> GSResult:
 	var total := 0
 	var lost: GSResult = null
+	_attach_spool()
 	while _has_work():
 		var res := await flush()
 		if res.ok:
@@ -584,9 +719,9 @@ func _warn_once(id: StringName, why: String) -> void:
 func describe() -> Dictionary:
 	return {
 		"available": is_available(),
-		"queued": _queue.size(),
+		"queued": queued(),
 		"sessions": _sessions.size(),
-		"kills": _kills.size(),
+		"kills": pending_kills(),
 		"sent": sent,
 		"dropped": dropped,
 		"failures": failures,
