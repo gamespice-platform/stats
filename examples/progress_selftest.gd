@@ -78,7 +78,7 @@ func _ready() -> void:
 	g.leave(&"a")
 	_check(not g.stats.has_player(&"a"), "leave ends counting")
 
-	_boards()
+	await _boards()
 
 	var off := g.set_reporting(false)
 	_check(off.ok and not g.stats.report_to_backbone, "reporting off is a success")
@@ -117,6 +117,12 @@ func _boards() -> void:
 	boards.manager.reporter.flush_all()
 	var entries: Array = site.posts.filter(func(p: Array) -> bool: return p[0] == "leaderboard/submit")
 	_check(entries.size() == 1 and entries[0][1]["entries"][0]["player"] == "key-c" and is_equal_approx(entries[0][1]["entries"][0]["value"], 2.0), "the board gets the key and the figure")
+
+	g.players[&"d"] = Body.new()
+	g.record(&"d", KILLS, 3.0)
+	await boards.drain()
+	entries = site.posts.filter(func(p: Array) -> bool: return p[0] == "leaderboard/submit")
+	_check(entries.size() == 2 and entries[1][1]["entries"][0]["player"] == "key-d", "a drain files whoever is still playing and sends it")
 	g.stats.report_to_backbone = false
 
 

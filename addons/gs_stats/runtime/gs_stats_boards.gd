@@ -96,6 +96,15 @@ func submit_all() -> void:
 		submit_player(key)
 
 
+## Files everybody's boards and sends them now, awaited: for a server about to quit.
+func drain() -> void:
+	for key: StringName in stats.players():
+		await submit_player(key)
+
+	if _reporting():
+		var _sent: GSResult = await manager.reporter.flush_all()
+
+
 ## A nameless seat's key (`u<userid>`, GameSpice Game's fallback): it is someone else's after a restart, so it holds no board row.
 static func is_seat_key(key: StringName) -> bool:
 	var text := String(key)
