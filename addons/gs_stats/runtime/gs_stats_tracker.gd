@@ -289,7 +289,7 @@ func _session_row(player_id: StringName, row: Dictionary, left: float) -> Dictio
 ## `{session, player, is_bot, stat, dims, value, t}`, the append-only shape a column store takes as
 ## it is; tables, totals and timeframes are queries over it.
 func drain_events() -> Array[Dictionary]:
-	var out := _events
+	var out := _events.slice(-max_events) if max_events > 0 else _events
 	_events = []
 	return out
 
@@ -599,7 +599,7 @@ func _log_event(row: Dictionary, player_id: StringName, stat_id: StringName, val
 		"session": row["session_id"], "player": String(player_id), "stat": String(stat_id),
 		"dims": clean, "is_bot": row["is_bot"], "value": value, "t": Time.get_unix_time_from_system(),
 	})
-	if max_events > 0 and _events.size() > max_events:
+	if max_events > 0 and _events.size() > max_events * 1.1:  # late: a trim copies the whole log
 		_events = _events.slice(_events.size() - max_events)
 
 

@@ -40,22 +40,6 @@ class FakeBackbone extends RefCounted:
 		})
 
 
-## A stand-in for GameSpice Auth's GSAuthClient, the player's own token.
-class FakeApp extends RefCounted:
-	var calls: Array[Dictionary] = []
-	var fail: bool = false
-
-	func post_app(path: String, body: Dictionary) -> GSResult:
-		calls.append({"path": path, "body": body.duplicate(true)})
-		if fail:
-			return GSResult.fail(GSError.CODE_HTTP, "no network")
-		return GSResult.success({"players": 1, "readings": (body["stats"] as Dictionary).size()})
-
-	func get_app(path: String, query: Dictionary) -> GSResult:
-		calls.append({"path": path, "query": query.duplicate(true)})
-		return GSResult.success({"player": "me", "stats": []})
-
-
 func _make_schema() -> GSStatsSchema:
 	var schema := GSStatsSchema.new()
 	schema.define(&"kills").publish = true
@@ -325,6 +309,10 @@ func _check_event_log(schema: GSStatsSchema) -> void:
 	var mixed := logged.drain_events()
 	_check("a bot's events carry is_bot=true and a human's false", mixed[0]["is_bot"] == true and mixed[1]["is_bot"] == false)
 	_check("a bot never carries a linked-user claim", not logged.session_info(&"bot_1").has("tmc_user") and logged.session_info(&"bot_1")["is_bot"] == true and logged.session_info(&"q1")["is_bot"] == false)
+	for i in 250:
+		logged.record(&"q1", &"g.shots", float(i))
+	var capped := logged.drain_events()
+	_check("the log keeps the newest max_events rows", capped.size() == 100 and capped[0]["value"] == 150.0 and capped[99]["value"] == 249.0)
 	logged.queue_free()
 
 
@@ -436,66 +424,6 @@ func _check_v2_sql_cells() -> void:
 	_check("and the migration upgrades a table without one", GSStatsSqlSchema.migration_steps().size() == 3)
 	var loaded := GSStatsValues.from_dictionary({"kills": 4, "kills|weapon:rifle": 3})
 	_check("a cell key loads into cells, not the totals", loaded.get_value(&"kills") == 4.0 and float(loaded.cells.get("kills|weapon:rifle", 0.0)) == 3.0 and not loaded.has(&"kills|weapon:rifle"))
-
-
-func _test_client() -> void:
-	_section("client")
-
-	var app := FakeApp.new()
-	var mine := GSStatsClient.new()
-	mine.name = "MyStats"
-	mine.schema = _make_schema()
-	for d in mine.schema.stats:
-		d.source = "client"
-	var server_stat := mine.schema.define(&"rank_points")
-	server_stat.publish = true
-	mine.report_interval = 0.0
-	mine.client = app
-	add_child(mine)
-
-	_check("the client starts", mine.start().ok)
-
-	mine.record(&"kills")
-	mine.record(&"kills")
-	mine.record(&"top_speed", 30.0)
-	mine.record(&"top_speed", 20.0)
-	mine.record(&"secret", 5.0)
-
-	_check("readings coalesce by kind", mine.session_values().get_value(&"kills") == 2.0 and mine.session_values().get_value(&"top_speed") == 30.0)
-	_check("the unpublished one is kept but not pending", mine.session_values().has(&"secret") and mine.pending() == 2)
-
-	var undeclared := mine.record(&"assists")
-	_check("an undeclared stat is refused", not undeclared.ok)
-	var forged := mine.record(&"rank_points", 99.0)
-	_check("a source=server stat is refused by the client", not forged.ok and forged.code() == GSError.CODE_FORBIDDEN and not mine.session_values().has(&"rank_points") and mine.pending() == 2)
-
-	var flushed := await mine.flush()
-	_check("a flush posts to stats/submit", flushed.ok and str(app.calls[0]["path"]) == GSStatsClient.SUBMIT_PATH, flushed)
-	var body: Dictionary = app.calls[0]["body"]
-	_check("with the delta and no app when the token decides", float(body["stats"]["kills"]) == 2.0 and not body.has("app"))
-	_check("and clears the delta", mine.pending() == 0)
-
-	mine.app_id = 12
-	mine.record(&"kills")
-	app.fail = true
-	var kept := await mine.flush()
-	_check("a failed flush keeps the delta", not kept.ok and mine.pending() == 1)
-	app.fail = false
-	await mine.flush()
-	_check("a device build names its app", int(app.calls[2]["body"]["app"]) == 12)
-
-	var got := await mine.fetch_mine()
-	_check("fetch_mine asks stats/me for the app", got.ok and str(app.calls[3]["path"]) == GSStatsClient.MINE_PATH and int(app.calls[3]["query"]["app"]) == 12, got)
-
-	var top := await mine.fetch_top(&"kills", 5)
-	_check("fetch_top asks stats/top", top.ok and str(app.calls[4]["path"]) == GSStatsClient.TOP_PATH and int(app.calls[4]["query"]["limit"]) == 5)
-
-	var idle := await mine.flush()
-	_check("an idle flush sends nothing", idle.ok and app.calls.size() == 5)
-
-	mine.queue_free()
-	_line("")
-	_done()
 
 
 ## The payload the reporter really builds, checked field by field against the site's validator

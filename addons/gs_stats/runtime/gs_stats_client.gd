@@ -167,30 +167,41 @@ func flush() -> GSResult:
 			"assign GSStatsClient.client from gs-auth's GSAuthClient"
 		)
 
-	var body := {"stats": _delta.to_dictionary()}
+	# Taken out before the await: what is reported while the post is in flight
+	# belongs to the next one, and a second flush must not send these again.
+	var sending := _delta
+	_delta = GSStatsValues.new()
+	var body := {"stats": sending.to_dictionary()}
 	if app_id > 0:
 		body["app"] = app_id
 
 	var result: Variant = await client.call("post_app", SUBMIT_PATH, body)
 	if not (result is GSResult):
+		_keep(sending)
 		failures += 1
 		last_error = "the client returned something that is not a GSResult"
 		return GSResult.fail(GSError.CODE_INTERNAL, last_error)
 
 	var typed := result as GSResult
 	if not typed.ok:
+		_keep(sending)
 		failures += 1
 		last_error = typed.error.message
 		GSLog.warn(CHANNEL, "could not report my stats; keeping them", {"why": last_error})
 		reported.emit(typed)
 		return typed
 
-	var count := _delta.size()
-	_delta.clear()
+	var count := sending.size()
 	sent += count
 	last_error = ""
 	reported.emit(typed)
 	return GSResult.success(count)
+
+
+## Puts an unsent delta back, under what was reported while it was in flight.
+func _keep(sending: GSStatsValues) -> void:
+	sending.merge_from(_delta, schema)
+	_delta = sending
 
 
 ## What the site holds for this player under the app.

@@ -86,3 +86,93 @@ func _test_saved_report() -> void:
 	_check("a batch older than the site's memory is not repeated", site.calls.size() == 4 and fourth.dropped == 1)
 	_line("")
 	_done()
+
+
+## A stand-in for GameSpice Auth's GSAuthClient, the player's own token.
+class FakeApp extends RefCounted:
+	var calls: Array[Dictionary] = []
+	var fail: bool = false
+	var during := Callable()
+
+	func post_app(path: String, body: Dictionary) -> GSResult:
+		calls.append({"path": path, "body": body.duplicate(true)})
+		if during.is_valid():
+			during.call()
+		if fail:
+			return GSResult.fail(GSError.CODE_HTTP, "no network")
+		return GSResult.success({"players": 1, "readings": (body["stats"] as Dictionary).size()})
+
+	func get_app(path: String, query: Dictionary) -> GSResult:
+		calls.append({"path": path, "query": query.duplicate(true)})
+		return GSResult.success({"player": "me", "stats": []})
+
+
+func _test_client() -> void:
+	_section("client")
+
+	var app := FakeApp.new()
+	var mine := GSStatsClient.new()
+	mine.name = "MyStats"
+	mine.schema = _make_schema()
+	for d in mine.schema.stats:
+		d.source = "client"
+	var server_stat := mine.schema.define(&"rank_points")
+	server_stat.publish = true
+	mine.report_interval = 0.0
+	mine.client = app
+	add_child(mine)
+
+	_check("the client starts", mine.start().ok)
+
+	mine.record(&"kills")
+	mine.record(&"kills")
+	mine.record(&"top_speed", 30.0)
+	mine.record(&"top_speed", 20.0)
+	mine.record(&"secret", 5.0)
+
+	_check("readings coalesce by kind", mine.session_values().get_value(&"kills") == 2.0 and mine.session_values().get_value(&"top_speed") == 30.0)
+	_check("the unpublished one is kept but not pending", mine.session_values().has(&"secret") and mine.pending() == 2)
+
+	var undeclared := mine.record(&"assists")
+	_check("an undeclared stat is refused", not undeclared.ok)
+	var forged := mine.record(&"rank_points", 99.0)
+	_check("a source=server stat is refused by the client", not forged.ok and forged.code() == GSError.CODE_FORBIDDEN and not mine.session_values().has(&"rank_points") and mine.pending() == 2)
+
+	var flushed := await mine.flush()
+	_check("a flush posts to stats/submit", flushed.ok and str(app.calls[0]["path"]) == GSStatsClient.SUBMIT_PATH, flushed)
+	var body: Dictionary = app.calls[0]["body"]
+	_check("with the delta and no app when the token decides", float(body["stats"]["kills"]) == 2.0 and not body.has("app"))
+	_check("and clears the delta", mine.pending() == 0)
+
+	mine.app_id = 12
+	mine.record(&"kills")
+	app.fail = true
+	var kept := await mine.flush()
+	_check("a failed flush keeps the delta", not kept.ok and mine.pending() == 1)
+	app.fail = false
+	await mine.flush()
+	_check("a device build names its app", int(app.calls[2]["body"]["app"]) == 12)
+
+	var got := await mine.fetch_mine()
+	_check("fetch_mine asks stats/me for the app", got.ok and str(app.calls[3]["path"]) == GSStatsClient.MINE_PATH and int(app.calls[3]["query"]["app"]) == 12, got)
+
+	var top := await mine.fetch_top(&"kills", 5)
+	_check("fetch_top asks stats/top", top.ok and str(app.calls[4]["path"]) == GSStatsClient.TOP_PATH and int(app.calls[4]["query"]["limit"]) == 5)
+
+	var idle := await mine.flush()
+	_check("an idle flush sends nothing", idle.ok and app.calls.size() == 5)
+
+	mine.record(&"kills")
+	app.during = func(): mine.record(&"kills")
+	await mine.flush()
+	_check("a reading made while a flush is in flight stays pending", mine.pending() == 1)
+	app.fail = true
+	await mine.flush()
+	app.fail = false
+	app.during = Callable()
+	await mine.flush()
+	_check("and survives a failed flush, added once", float(app.calls.back()["body"]["stats"]["kills"]) == 2.0 and mine.pending() == 0)
+
+	mine.queue_free()
+	_line("")
+	_done()
