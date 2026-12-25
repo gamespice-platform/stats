@@ -47,6 +47,102 @@ func _check_one_flush_at_a_time() -> void:
 	_check("both callers get the one result", done.size() == 2 and done[0].ok and done[1].ok and reporter.queued() == 0)
 
 
+## A store whose writes wait for [signal release], and can be made to fail.
+class GatedStore extends GSStatsStoreMemory:
+	signal release
+	var gated: bool = true
+	var down: bool = false
+	var finishes: int = 0
+	var written: Array[StringName] = []
+
+	func _merge(player_id: StringName, incoming: GSStatsValues, p_schema: GSStatsSchema, player_name: String) -> GSResult:
+		if gated:
+			await release
+		if down:
+			return GSResult.fail(GSError.CODE_IO, "the database is down")
+		written.append(player_id)
+		return await super(player_id, incoming, p_schema, player_name)
+
+	func finish() -> void:
+		finishes += 1
+
+
+func _gated_tracker(store: GatedStore) -> GSStatsTracker:
+	var tracker := GSStatsTracker.new()
+	tracker.schema = _store_schema()
+	tracker.report_interval = 0.0
+	tracker.store = store
+	add_child(tracker)
+	tracker.start()
+	return tracker
+
+
+func _leave_with_a_kill(tracker: GSStatsTracker, ids: Array) -> void:
+	for id: StringName in ids:
+		tracker.begin(id)
+		tracker.record(id, &"kills", 1.0)
+		tracker.end(id)
+
+
+func _check_store_pending_bound() -> void:
+	var store := GatedStore.new()
+	var tracker := _gated_tracker(store)
+	tracker.max_store_pending = 3
+	_leave_with_a_kill(tracker, [&"a", &"b", &"c", &"a", &"d"])
+	var waiting: Array = tracker.get("_store").pending.keys()
+	_check("past the limit the longest-waiting row goes, not a player just heard from", waiting == [&"c", &"a", &"d"] and tracker.store_dropped == 1)
+	store.down = true
+	var ask := func() -> void: await tracker.flush_store()
+	ask.call()
+	_leave_with_a_kill(tracker, [&"e", &"f", &"g"])
+	store.release.emit()
+	_check("a failed write put back over a full set stays within the limit", tracker.store_pending() == 3)
+	store.down = false
+	store.gated = false
+	await tracker.flush_store()
+	store.gated = true
+	ask = func() -> void: await tracker.flush_store()
+	_leave_with_a_kill(tracker, [&"h", &"i"])
+	ask.call()
+	_leave_with_a_kill(tracker, [&"j", &"k", &"l"])
+	store.gated = false
+	store.release.emit()
+	_check(
+		"a row dropped while an earlier write was in flight is skipped",
+		&"h" in store.written and &"i" not in store.written and tracker.store_pending() == 3
+	)
+	tracker.free()
+
+
+func _check_exit_waits_for_the_write() -> void:
+	var store := GatedStore.new()
+	var tracker := _gated_tracker(store)
+	_leave_with_a_kill(tracker, [&"p1"])
+	var ask := func() -> void: await tracker.flush_store()
+	ask.call()
+	tracker.begin(&"p2")
+	tracker.record(&"p2", &"kills", 1.0)
+	remove_child(tracker)
+	_check("leaving the tree does not finish the store under a write in flight", store.finishes == 0)
+	store.release.emit()
+	store.release.emit()
+	_check(
+		"it writes what was checkpointed on the way out, then finishes once",
+		store.written == [&"p1", &"p2"] and store.finishes == 1
+	)
+	tracker.free()
+	_check("and freeing it afterwards does not finish it again", store.finishes == 1)
+
+	var stuck := GatedStore.new()
+	var freed := _gated_tracker(stuck)
+	_leave_with_a_kill(freed, [&"p1"])
+	ask = func() -> void: await freed.flush_store()
+	ask.call()
+	remove_child(freed)
+	freed.free()
+	_check("freed with the write still out, it finishes the store anyway", stuck.finishes == 1)
+
+
 ## A batch the site calls invalid must not hold back the ones behind it; any other failure keeps it.
 func _check_refused_batch() -> void:
 	var site := FakeBackbone.new()
@@ -91,6 +187,8 @@ func _check_wire_limits() -> void:
 func _test_sql_store() -> void:
 	_section("lifetime store in SQL, against a driver that records")
 	_check_one_flush_at_a_time()
+	await _check_store_pending_bound()
+	_check_exit_waits_for_the_write()
 	await _check_refused_batch()
 	await _check_wire_limits()
 

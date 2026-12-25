@@ -24,6 +24,8 @@ Every store folds with `GSStatsValues.merge_from` / `GSStatsDef.merge`. The obvi
 
 The store reaches GameSpice SQL **duck-typed**, so the addon names no GameSpice SQL class and parses without it; GameSpice SQL is linked into `addons/` (gitignored) only for the suites. The table is `GSStatsSqlSchema`'s spec (`SqlSchema`, because `GSStatsSchema` is already the set of definitions). A row is keyed (player, stat, dim): dim `""` is the total and `axis:value` a breakdown cell; migration step 2 rebuilds a v1 table with it.
 
+Deltas a store refuses or cannot take yet wait in a queue of at most `max_store_pending` entries (0 = all); `store_dropped` counts what the limit discarded.
+
 ## The file store writes once per flush
 
 `GSStatsStoreFile` marks itself dirty in a merge; the next frame takes one snapshot and a worker thread serialises and writes it (inline where `GSPlatform.has_threads()` is false). A tracker flush that merges 24 players is one write, not 24 in one frame (the 130 ms spike every 30 s in the owner's profile). The tracker calls `store.finish()` on exit; any other owner must too, since a RefCounted cannot flush itself while freed. `write_behind = false` restores write-through. `writes` counts completed writes.

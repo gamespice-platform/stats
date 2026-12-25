@@ -12,7 +12,7 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 307
+const CHECKS := 314
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -622,7 +622,7 @@ func _test_tracker_store() -> void:
 	var partial: GSResult = await tracker.flush()
 	_check("a write that fails part-way is reported", not partial.ok)
 	_check("and only what did not land waits", tracker.store_pending() == 1
-		and (tracker.get("_store_pending")[&"p1"]["values"] as GSStatsValues).size() == 1)
+		and (tracker.get("_store").pending[&"p1"]["values"] as GSStatsValues).size() == 1)
 	await tracker.flush()
 	var after: GSStatsValues = (await store.values_for(&"p1")).value
 	_check(

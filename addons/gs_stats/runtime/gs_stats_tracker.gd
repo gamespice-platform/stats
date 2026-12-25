@@ -40,6 +40,7 @@ extends Node
 ## and the two cannot disagree about which readings they were told of.
 
 const CHANNEL := "stats"
+const StoreQueue := preload("gs_stats_store_queue.gd")
 
 ## Cells per stat whose keys [method record_later] keeps worked out; past it the cache starts over.
 const CELL_KEYS_KEPT := 4096
@@ -93,6 +94,13 @@ signal stored(result: GSResult)
 ## 0 keeps every row (memory is then the consumer's to drain).
 @export_range(0, 1000000, 100, "or_greater") var max_events: int = 50000
 
+@export_group("Store")
+
+## Players whose deltas may wait for [member store]; past this the longest-waiting row is
+## dropped and counted in [member store_dropped], so a store that is down cannot grow memory.
+## Keep it above the player count. 0 keeps every row.
+@export_range(0, 1000000, 100, "or_greater") var max_store_pending: int = 10000
+
 ## Put the linked TMC user id on sessions that were begun with one. Off, sessions stay opaque.
 @export var link_tmc_user: bool = false
 
@@ -114,6 +122,11 @@ var reporter := GSStatsReporter.new()
 ## opened first.
 var store = null
 
+## Rows given up because more than [member max_store_pending] were waiting.
+var store_dropped: int:
+	get:
+		return _store.dropped
+
 ## player id -> {"name": String, "session": GSStatsValues, "delta": GSStatsValues}
 var _players: Dictionary = {}
 var _timer: Timer = null
@@ -127,8 +140,9 @@ var _context: Dictionary = {}
 
 ## player id -> {"name": String, "values": GSStatsValues}: deltas checkpointed for the store
 ## and not yet written to it. The store's half of what the reporter's queue is.
-var _store_pending: Dictionary = {}
-var _store_writing: bool = false
+var _store := StoreQueue.new()
+## The tree was left and [member store] has not been told to finish yet.
+var _finish_owed: bool = false
 ## What [method record_later] holds until [method apply_pending]:
 ## player -> {stat -> [readings, cells, dims by cell]}, readings and their cells in the order they came.
 var _pending: Dictionary = {}
@@ -136,7 +150,6 @@ var _pending: Dictionary = {}
 var _tally: GSStatsTally = null
 ## stat id -> {cell -> PackedStringArray of "stat|axis:value" keys}, worked out under the current context.
 var _cell_keys: Dictionary = {}
-var _store_failing: bool = false
 
 
 func _ready() -> void:
@@ -206,12 +219,29 @@ func _exit_tree() -> void:
 	if store != null:
 		# Awaited, like the reporter's: a server that stops between flushes does not lose
 		# the last interval of everybody's lifetime totals either.
+		_finish_owed = true
+		# A write already in flight ends first: flush_store() would return at once, and the
+		# store would be finished under it with this exit's rows still unwritten.
+		while _store.writing:
+			await stored
 		await flush_store()
-		store.finish()
+		_finish_store()
 	if report_to_backbone and (reporter.queued() > 0 or reporter.pending_kills() > 0):
 		# A final, awaited flush so a server that stops between reports does not
 		# lose the last interval of every player's play.
 		await reporter.flush_all()
+
+
+## Freed while _exit_tree() was still waiting on a write: the store is finished all the same.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_finish_store()
+
+
+func _finish_store() -> void:
+	if _finish_owed and is_instance_valid(store):
+		_finish_owed = false
+		store.finish()
 
 
 # --- Players ----------------------------------------------------------------
@@ -669,7 +699,7 @@ func _checkpoint(player_id: StringName, row: Dictionary) -> void:
 	if store != null:
 		# The same delta the reporter is about to be handed, at the same moment, so the
 		# store and the backbone are told of exactly the same readings.
-		_pend_for_store(player_id, str(row["name"]), delta)
+		_store.pend(player_id, str(row["name"]), delta, schema, max_store_pending)
 	if not report_to_backbone:
 		# Reporting off queues nothing: a leaver's delta would sit in a queue no flush ever sends,
 		# and the reporter would warn for every unpublished stat. Cleared so it cannot grow.
@@ -700,74 +730,16 @@ func _checkpoint(player_id: StringName, row: Dictionary) -> void:
 ## for every kind. One write runs at a time; a second call while one is in flight returns
 ## and leaves its players for the next.
 func flush_store() -> GSResult:
-	if store == null or _store_pending.is_empty() or _store_writing:
+	if store == null or _store.pending.is_empty() or _store.writing:
 		return GSResult.success(0)
-
-	_store_writing = true
-	var written := 0
-	var failure: GSResult = null
-
-	for player_id in _store_pending.keys():
-		var row: Dictionary = _store_pending[player_id]
-		_store_pending.erase(player_id)
-
-		var res: GSResult = await store.merge(player_id, row["values"], schema, str(row["name"]))
-		if res != null and res.ok:
-			written += 1
-			continue
-
-		failure = res if res != null else GSResult.fail(GSError.CODE_INTERNAL, "A stats store returned nothing.")
-		var unapplied: GSStatsValues = row["values"]
-		if failure.error != null and failure.error.context.get("unapplied") is Dictionary:
-			unapplied = GSStatsValues.from_dictionary(failure.error.context["unapplied"])
-		_restore_for_store(player_id, str(row["name"]), unapplied)
-		# A store that failed one player is very likely down for the next; the rest wait
-		# for the next flush rather than each failing in turn.
-		break
-
-	_store_writing = false
-
-	var result := failure if failure != null else GSResult.success(written)
-	if failure != null:
-		# WARN on the first failure and DEBUG while it lasts: nothing is lost yet, and a
-		# store that is down for an hour would otherwise bury the line that said so.
-		var fields := {"why": failure.error.message if failure.error != null else "", "players": _store_pending.size()}
-		if _store_failing:
-			GSLog.debug(CHANNEL, "lifetime stats still not saving", fields)
-		else:
-			GSLog.warn(CHANNEL, "lifetime stats are not saving; they will be retried", fields)
-		_store_failing = true
-	elif _store_failing and written > 0:
-		_store_failing = false
-		GSLog.info(CHANNEL, "lifetime stats are saving again", {"players": written})
-
+	var result: GSResult = await _store.write(store, schema)
 	stored.emit(result)
 	return result
 
 
 ## How many players have deltas waiting for [member store].
 func store_pending() -> int:
-	return _store_pending.size()
-
-
-func _pend_for_store(player_id: StringName, player_name: String, delta: GSStatsValues) -> void:
-	if not _store_pending.has(player_id):
-		_store_pending[player_id] = {"name": player_name, "values": GSStatsValues.new()}
-	var row: Dictionary = _store_pending[player_id]
-	if player_name != "":
-		row["name"] = player_name
-	(row["values"] as GSStatsValues).merge_from(delta, schema)
-
-
-## Puts back a write that failed, with anything checkpointed since folded in ON TOP of it.
-func _restore_for_store(player_id: StringName, player_name: String, older: GSStatsValues) -> void:
-	var restored := older.duplicate_values()
-	var newer: Variant = _store_pending.get(player_id)
-	if newer is Dictionary:
-		restored.merge_from((newer as Dictionary)["values"], schema)
-		if str((newer as Dictionary)["name"]) != "":
-			player_name = str((newer as Dictionary)["name"])
-	_store_pending[player_id] = {"name": player_name, "values": restored}
+	return _store.pending.size()
 
 
 func _on_report_due() -> void:
@@ -785,7 +757,8 @@ func describe() -> Dictionary:
 		"defined": _defined,
 		"reporter": reporter.describe(),
 		"store": store.describe() if store != null and store.has_method("describe") else null,
-		"store_pending": _store_pending.size(),
+		"store_pending": _store.pending.size(),
+		"store_dropped": store_dropped,
 		"held_players": pending_players(),
 	}
 
