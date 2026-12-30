@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Lifetime totals on the server: the store
 
 Without a store the tracker keeps a session and a delta and nothing else, and the totals live only on the backbone. A server without one (a LAN, a community that has not linked an integration, a game in development) loses every number at the end of every session.

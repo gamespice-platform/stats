@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Design
 
 What a stat is, the one rule every party follows, and the two surfaces that report one. The server-side store is [store.md](store.md); the site is [backbone.md](backbone.md).

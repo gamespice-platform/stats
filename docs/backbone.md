@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Reporting to the backbone
 
 `GSStatsReporter`, which credential files whose figures, the pseudonym rule, and the site's half. The family's backbone rules are in [backbone.md](../../../docs/backbone.md).
