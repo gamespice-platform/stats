@@ -403,6 +403,10 @@ func context() -> Dictionary:
 ## [param dims] names breakdown values (`{weapon = &"rifle"}`); axes the stat does not break
 ## down by are ignored and missing ones come from [method set_context].
 func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims: Dictionary = {}) -> GSResult:
+	if _tally != null:
+		var native: Variant = _tally.sim.call(&"record_tracker", self, player_id, stat_id, value, dims)
+		if native != null:
+			return GSResult.success(native)
 	# Readings of this stat held earlier go in first, so the sums run in the order they came.
 	if _tally != null and _tally.holds(player_id, stat_id):
 		_settle(player_id)
@@ -468,6 +472,10 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 ## [signal recorded] fires once per player and stat per apply, with the session value after it.
 ## Returns whether the reading was held or recorded.
 func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:
+	if _tally != null:
+		var native: Variant = _tally.sim.call(&"hold_tracker", self, player_id, stat_id, value, dims, cell)
+		if native != null:
+			return bool(native)
 	var def: GSStatsDef = schema.find(stat_id) if _started else null
 	if def == null or _tally == null or log_events or not _holdable(def, value):
 		return record(player_id, stat_id, value, dims).ok
@@ -491,7 +499,7 @@ func record_later(player_id: StringName, stat_id: StringName, value: float, dims
 ## Announces the new total of every counter [method record_later] added to. The sets are written when read.
 func apply_pending() -> void:
 	if _tally != null:
-		_tally.announce(recorded)
+		_tally.sim.call(&"announce_tracker", self)
 
 
 func pending_players() -> int:
@@ -500,9 +508,8 @@ func pending_players() -> int:
 
 ## Brings one player's stored sets up to date.
 func _settle(player_id: StringName) -> void:
-	if _tally != null and _tally.holding(player_id):
-		var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
-		_tally.settle(player_id, row["session"], row["delta"], recorded)
+	if _tally != null:
+		_tally.sim.call(&"settle_tracker", self, player_id)
 
 
 func _settle_all() -> void:
