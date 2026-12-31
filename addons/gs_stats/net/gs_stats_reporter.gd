@@ -310,23 +310,7 @@ func note_session(row: Dictionary, player_name: String = "") -> void:
 
 ## Queues one kill (killer, victim, weapon, time, map, bot flags). World deaths and suicides are not pairs and are refused.
 func note_kill(kill: Dictionary) -> bool:
-	var killer := str(kill.get("killer", ""))
-	var victim := str(kill.get("victim", ""))
-	if killer == victim or not is_player_id(killer) or not is_player_id(victim):
-		return false
-	_kills.append({
-		"killer": killer, "victim": victim,
-		"killer_name": clip(str(kill.get("killer_name", ""))),
-		"victim_name": clip(str(kill.get("victim_name", ""))),
-		"killer_bot": bool(kill.get("killer_bot", false)), "victim_bot": bool(kill.get("victim_bot", false)),
-		"weapon": clip(str(kill.get("weapon", "")), 48), "map": clip(str(kill.get("map", ""))),
-		"mode": clip(str(kill.get("mode", "")), 32), "t": int(kill.get("t", 0)),
-		"headshot": bool(kill.get("headshot", false)),
-	})
-	while _kills.size() > kill_cap:
-		_kills.pop_front()
-		dropped += 1
-	return true
+	return ClassDB.class_call_static(&"GSSimStatFeed", &"note_kill", self, kill)
 
 
 func _has_work() -> bool:

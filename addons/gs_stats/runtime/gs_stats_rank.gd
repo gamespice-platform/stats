@@ -118,22 +118,7 @@ func to_dictionary() -> Dictionary:
 
 ## Weighted score of [param values] (stat id string or StringName to number); stats a term names that are missing count as 0.
 func weighted(values: Dictionary) -> float:
-	if ClassDB.class_exists(&"GSSimStatTally"):
-		return ClassDB.class_call_static(&"GSSimStatTally", &"weighted_rank", self, values)
-	var sum := offset
-	for row in terms:
-		var term: Dictionary = row
-		var v := _value(values, term.get("stat", ""))
-		var per: Variant = term.get("per", null)
-		if per != null and str(per) != "":
-			var d := _value(values, per)
-			v = v / d if d != 0.0 else 0.0
-		var contribution := float(term.get("weight", 0.0)) * v
-		var cap := float(term.get("cap", 0.0))
-		if cap > 0.0:
-			contribution = clampf(contribution, -cap, cap)
-		sum += contribution
-	return sum * scale
+	return ClassDB.class_call_static(&"GSSimStatTally", &"weighted_rank", self, values)
 
 
 ## Whether [param values] has enough activity to publish a weighted score.
@@ -229,10 +214,10 @@ func seed_baseline(player: Variant, lifetime: GSStatsValues) -> void:
 
 ## Weighted mode: publishes from the stored baseline plus [param session], so a short session does not reset a long career. A player with no baseline loaded ranks on the session alone.
 func publish_lifetime(player: Variant, session: GSStatsValues, schema: GSStatsSchema = null) -> float:
-	if ClassDB.class_exists(&"GSSimStatTally"):
-		var native: Variant = ClassDB.class_call_static(&"GSSimStatTally", &"publish_rank", self, player, session, schema)
-		if native != null:
-			return native
+	var native: Variant = ClassDB.class_call_static(&"GSSimStatTally", &"publish_rank", self, player, session, schema)
+	if native != null:
+		return native
+	# A rank, stat or value class of the game's own overrides one of the steps.
 	var base: GSStatsValues = baselines.get(player, null)
 	var held := base.to_dictionary() if base != null else {}
 	return publish(player, combine(held, session, schema))

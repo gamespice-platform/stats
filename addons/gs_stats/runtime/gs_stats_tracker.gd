@@ -42,9 +42,6 @@ extends Node
 const CHANNEL := "stats"
 const StoreQueue := preload("gs_stats_store_queue.gd")
 
-## Sorts of reading [method record_later] keeps worked out; past it they start over.
-const KINDS_KEPT := 4096
-
 ## Emitted when a reading is recorded. [param value] is the session value after it.
 signal recorded(player_id: StringName, stat_id: StringName, value: float)
 
@@ -119,9 +116,9 @@ var clock: Callable = Callable():
 	set(told):
 		clock = told
 		if _tally != null:
-			_settle_all()
-			_tally = GSStatsTally.make()
-		handles_changed.emit()
+			_restart_tally()
+		else:
+			handles_changed.emit()
 
 var reporter := GSStatsReporter.new()
 
@@ -375,19 +372,7 @@ func set_context(dims: Dictionary) -> void:
 ## [param meta] may carry killer_name, victim_name, killer_bot, victim_bot, headshot, map, mode; a bot id is
 ## one the caller flags, since the tracker only knows the players it began.
 func record_kill(killer: StringName, victim: StringName, weapon: String = "", meta: Dictionary = {}) -> bool:
-	if not report_to_backbone:
-		return false
-	var k: Dictionary = _players.get(killer, {})
-	var v: Dictionary = _players.get(victim, {})
-	return reporter.note_kill({
-		"killer": String(killer), "victim": String(victim),
-		"killer_name": str(meta.get("killer_name", k.get("name", ""))),
-		"victim_name": str(meta.get("victim_name", v.get("name", ""))),
-		"killer_bot": bool(meta.get("killer_bot", k.get("is_bot", false))),
-		"victim_bot": bool(meta.get("victim_bot", v.get("is_bot", false))),
-		"weapon": weapon, "map": str(meta.get("map", _context.get("map", ""))), "mode": str(meta.get("mode", _context.get("mode", ""))),
-		"t": int(Time.get_unix_time_from_system()), "headshot": bool(meta.get("headshot", false)),
-	})
+	return ClassDB.class_call_static(&"GSSimStatFeed", &"kill_between", self, killer, victim, weapon, meta)
 
 
 func context() -> Dictionary:
@@ -403,59 +388,23 @@ func context() -> Dictionary:
 ## [param dims] names breakdown values (`{weapon = &"rifle"}`); axes the stat does not break
 ## down by are ignored and missing ones come from [method set_context].
 func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims: Dictionary = {}) -> GSResult:
-	if _tally != null:
-		var native: Variant = _tally.sim.call(&"record_tracker", self, player_id, stat_id, value, dims)
-		if native != null:
-			return GSResult.success(native)
-	# Readings of this stat held earlier go in first, so the sums run in the order they came.
-	if _tally != null and _tally.holds(player_id, stat_id):
-		_settle(player_id)
 	if not _started:
 		var s := start()
 		if not s.ok:
 			return s
-
-	var def := schema.find(stat_id)
-	if def == null:
-		refused.emit(player_id, stat_id, "undeclared")
-		return GSResult.fail(
-			GSError.CODE_INVALID, "No such stat is declared.", String(stat_id)
-		)
-	if def.derived != null:
-		refused.emit(player_id, stat_id, "derived")
-		return GSResult.fail(
-			GSError.CODE_INVALID, "A derived stat is computed, not recorded.", String(stat_id)
-		)
-
-	if not _players.has(player_id):
-		begin(player_id)
-
-	var row: Dictionary = _players[player_id]
-	var session: GSStatsValues = row["session"]
-	var delta: GSStatsValues = row["delta"]
-
-	var why := ""
-	if is_finite(value):
-		why = def.misfit(session.get_value(stat_id), value, session.has(stat_id))
-	if why != "":
-		refused.emit(player_id, stat_id, why)
-		return GSResult.fail(GSError.CODE_INVALID, "A reading does not fit its stat.", "%s: %s" % [stat_id, why])
-
-	if def.max_rate > 0.0 and not _within_rate(row, def, value):
-		refused.emit(player_id, stat_id, "over_rate")
-		return GSResult.fail(GSError.CODE_QUOTA, "A reading grows faster than max_rate allows.", String(stat_id))
-
-	var cell_dims := _cell_dims(def, dims)
-	var applied := session.record(def, value, cell_dims)
-	if not applied.ok:
-		refused.emit(player_id, stat_id, applied.code())
-		return applied
-	delta.record(def, value, cell_dims)
-
-	if log_events:
-		_log_event(row, player_id, stat_id, value, dims)
-	recorded.emit(player_id, stat_id, float(applied.value))
-	return applied
+	var said: Variant = _tally.sim.call(&"record_tracker", self, player_id, stat_id, value, dims)
+	if said is float:
+		return GSResult.success(said)
+	match String(said):
+		"undeclared":
+			return GSResult.fail(GSError.CODE_INVALID, "No such stat is declared.", String(stat_id))
+		"derived":
+			return GSResult.fail(GSError.CODE_INVALID, "A derived stat is computed, not recorded.", String(stat_id))
+		"over_rate":
+			return GSResult.fail(GSError.CODE_QUOTA, "A reading grows faster than max_rate allows.", String(stat_id))
+		"invalid":
+			return GSResult.fail(GSError.CODE_INVALID, "A stat reading must be a finite number.", String(stat_id))
+	return GSResult.fail(GSError.CODE_INVALID, "A reading does not fit its stat.", "%s: %s" % [stat_id, said])
 
 
 ## Holds a counter reading for [method apply_pending], which a game calls once per tick: the same
@@ -466,34 +415,15 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 ##
 ## Recorded at once instead: an undeclared, derived or non-counter stat; one with a [code]max_rate[/code]
 ## while [member clock] is set; a reading that is not finite or does not fit its type; and every reading
-## while [member log_events] is on, or without GameSpice Sim. A held reading keeps to its stat's bounds and
+## while [member log_events] is on, or before the tracker started. A held reading keeps to its stat's bounds and
 ## rate, and is refused ([signal refused]) like a recorded one. Reading the
 ## tracker (a player's session values, a leave, a flush, a context change) applies what is held first.
 ## [signal recorded] fires once per player and stat per apply, with the session value after it.
 ## Returns whether the reading was held or recorded.
 func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:
-	if _tally != null:
-		var native: Variant = _tally.sim.call(&"hold_tracker", self, player_id, stat_id, value, dims, cell)
-		if native != null:
-			return bool(native)
-	var def: GSStatsDef = schema.find(stat_id) if _started else null
-	if def == null or _tally == null or log_events or not _holdable(def, value):
-		return record(player_id, stat_id, value, dims).ok
-	if not _players.has(player_id):
-		begin(player_id)
-	var kind := _tally.kind_of(stat_id, cell)
-	if kind < 0:
-		if _tally.kinds() >= KINDS_KEPT:
-			_settle_all()
-			_tally = GSStatsTally.make()
-			handles_changed.emit()
-		kind = _tally.add_kind(def, cell, _cell_keys_for(def, dims))
-	var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
-	var why := _tally.hold(player_id, kind, value, row["session"], row["delta"])
-	if why == &"held":
-		return true
-	refused.emit(player_id, stat_id, String(why))
-	return false
+	if not _started and not start().ok:
+		return false
+	return _tally.sim.call(&"hold_tracker", self, player_id, stat_id, value, dims, cell)
 
 
 ## Announces the new total of every counter [method record_later] added to. The sets are written when read.
@@ -517,29 +447,11 @@ func _settle_all() -> void:
 		_settle(player_id)
 
 
-## What [method record_later] may hold: a counter's reading of the right type, and none that needs the game's clock.
-func _holdable(def: GSStatsDef, value: float) -> bool:
-	if def.kind != GSStatsDef.Kind.COUNTER or def.derived != null or (def.max_rate > 0.0 and clock.is_valid()):
-		return false
-	if not is_finite(value):
-		return false
-	match def.value_type:
-		GSStatsDef.ValueType.INT:
-			return value == floorf(value)
-		GSStatsDef.ValueType.BOOL:
-			return false
-		GSStatsDef.ValueType.DURATION:
-			return value >= 0.0
-	return true
-
-
-## The "stat|axis:value" keys a reading of [param def] with [param dims] lands in.
-func _cell_keys_for(def: GSStatsDef, dims: Dictionary) -> PackedStringArray:
-	var keys := PackedStringArray()
-	var cell_dims := _cell_dims(def, dims)
-	for axis in cell_dims:
-		keys.append(GSStatsValues.cell_key(def.id, "%s:%s" % [axis, cell_dims[axis]]))
-	return keys
+## Starts the sums over, everything held written first.
+func _restart_tally() -> void:
+	_settle_all()
+	_tally = GSStatsTally.make()
+	handles_changed.emit()
 
 
 ## Runs every rule listening for [param event_name] over [param data] and returns how many readings
@@ -559,55 +471,6 @@ func event(player_id: StringName, event_name: StringName, data: Dictionary = {})
 			landed += 1
 	event_seen.emit(player_id, event_name, data)
 	return landed
-
-
-## A token bucket per player and stat: max_rate per minute, full at the start, refilled by time.
-func _within_rate(row: Dictionary, def: GSStatsDef, value: float) -> bool:
-	if value <= 0.0:
-		return true
-	var now := float(clock.call()) if clock.is_valid() else Time.get_ticks_msec() / 1000.0
-	var buckets: Dictionary = row["rate"]
-	var b: Dictionary = buckets.get(def.id, {"tokens": def.max_rate, "t": now})
-	var tokens := minf(def.max_rate, float(b["tokens"]) + (now - float(b["t"])) * def.max_rate / 60.0)
-	if value > tokens:
-		b["tokens"] = tokens
-		b["t"] = now
-		buckets[def.id] = b
-		return false
-	buckets[def.id] = {"tokens": tokens - value, "t": now}
-	return true
-
-
-func _log_event(row: Dictionary, player_id: StringName, stat_id: StringName, value: float, dims: Dictionary) -> void:
-	var all := _context.duplicate()
-	for k in dims:
-		if typeof(dims[k]) in [TYPE_STRING, TYPE_STRING_NAME]:
-			all[str(k)] = str(dims[k])
-	var clean := {}
-	for k in all:
-		var v := str(all[k])
-		if v != "" and GSStatsDef.is_valid_id(str(k)) and GSStatsDef.is_valid_id(v):
-			clean[str(k)] = v
-	_events.append({
-		"session": row["session_id"], "player": String(player_id), "stat": String(stat_id),
-		"dims": clean, "is_bot": row["is_bot"], "value": value, "t": Time.get_unix_time_from_system(),
-	})
-	if max_events > 0 and _events.size() > max_events * 1.1:  # late: a trim copies the whole log
-		_events = _events.slice(_events.size() - max_events)
-
-
-## The cells a reading also lands in: one per breakdown axis that has a usable value.
-func _cell_dims(def: GSStatsDef, dims: Dictionary) -> Dictionary:
-	var out := {}
-	for axis in def.breakdowns:
-		var v := str(dims.get(axis, dims.get(StringName(axis), _context.get(axis, ""))))
-		if v == "":
-			continue
-		if not GSStatsDef.is_valid_id(v):
-			GSLog.debug(CHANNEL, "breakdown value skipped", {"axis": axis, "value": v.substr(0, 24)})
-			continue
-		out[axis] = v
-	return out
 
 
 # --- Reporting --------------------------------------------------------------

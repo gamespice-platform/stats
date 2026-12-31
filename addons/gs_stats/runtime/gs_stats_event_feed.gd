@@ -75,21 +75,7 @@ func _open(key: StringName, id: Variant) -> void:
 
 ## Files one kill for the head-to-head table. Names given in [param meta] as killer_name / victim_name win; refused for world deaths and suicides.
 func report_kill(killer: Variant, victim: Variant, weapon: String = "", meta: Dictionary = {}) -> bool:
-	if tracker == null or killer == null or victim == null:
-		return false
-	var k := actor(killer)
-	var v := actor(victim)
-	if k["key"] == &"" or v["key"] == &"" or k["key"] == v["key"]:
-		return false
-	var data: Dictionary = extra.call() if extra.is_valid() else {}
-	data.merge(meta, true)
-	if str(data.get("killer_name", "")) in ["", String(k["key"])]:
-		data["killer_name"] = k["name"]
-	if str(data.get("victim_name", "")) in ["", String(v["key"])]:
-		data["victim_name"] = v["name"]
-	data["killer_bot"] = bool(data.get("killer_bot", k["bot"]))
-	data["victim_bot"] = bool(data.get("victim_bot", v["bot"]))
-	return tracker.record_kill(k["key"], v["key"], weapon, data)
+	return ClassDB.class_call_static(CLASS, &"kill", self, killer, victim, weapon, meta)
 
 
 ## Files one landed hit by body zone (see [GSStatsHitzones]; the schema must declare them). [param side] is left/middle/right or "". World and self hits are refused.
