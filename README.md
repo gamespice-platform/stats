@@ -2,6 +2,8 @@
 
 Per-player statistics a game declares once and reports in batches. Counters, gauges, bests and lowests are merged by a rule the game states, and filed to the TMC back end without a server ever handing over an account id.
 
+Requires Godot 4.7+.
+
 GameSpice addon under the MIT licence, built with Claude Code, with a headless suite in `examples/stats_selftest.tscn`. The games in [Zee's Games](https://zeesgames.com) run on live servers built from GameSpice addons, and they report their player statistics through this one. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/stats/issues).
 
 State the merge rule once per stat (add, replace or keep the better) and every party applies it the same way: the server counting, the reporter batching and the site storing.
@@ -19,7 +21,7 @@ State the merge rule once per stat (add, replace or keep the better) and every p
 
 ## Install / Getting started
 
-1. Get [Godot 4.7](https://godotengine.org/download).
+1. Get [Godot 4.7+](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_stats/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-stats in *Project > Project Settings > Plugins*.
 
 GameSpice Core and [GameSpice Save](https://github.com/gamespice-platform/save) (copy its `addons/gs_save/` beside `gs_core`) are the dependencies. [GameSpice Auth](https://github.com/gamespice-platform/auth) is optional and supplies the two clients (`GSBackboneClient` for a server, `GSAuthClient` for a player).
