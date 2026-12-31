@@ -27,7 +27,6 @@ addons/gs_stats/core/gs_stats_values.gd::<members>::untyped_array	2
 addons/gs_stats/core/gs_stats_values.gd::cell_key::string_build	1
 addons/gs_stats/core/gs_stats_values.gd::describe::untyped_array	1
 addons/gs_stats/core/gs_stats_values.gd::duplicate_values::alloc	2
-addons/gs_stats/core/gs_stats_values.gd::fold::untyped_array	1
 addons/gs_stats/core/gs_stats_values.gd::from_dictionary::untyped_array	1
 addons/gs_stats/core/gs_stats_values.gd::merge_from::alloc	1
 addons/gs_stats/core/gs_stats_values.gd::merge_from::string_build	1
@@ -69,11 +68,7 @@ addons/gs_stats/runtime/gs_stats_client.gd::fetch_top::dynamic_call	1
 addons/gs_stats/runtime/gs_stats_client.gd::flush::alloc	2
 addons/gs_stats/runtime/gs_stats_client.gd::flush::dynamic_call	1
 addons/gs_stats/runtime/gs_stats_client.gd::is_available::dynamic_call	1
-addons/gs_stats/runtime/gs_stats_damage.gd::report_hitzone::untyped_array	1
-addons/gs_stats/runtime/gs_stats_damage.gd::report_penetration::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::<members>::untyped_array	1
-addons/gs_stats/runtime/gs_stats_event_feed.gd::_file::untyped_array	1
-addons/gs_stats/runtime/gs_stats_event_feed.gd::_keep::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::_key::alloc	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::_key::dynamic_call	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::_key::string_build	1
@@ -84,7 +79,6 @@ addons/gs_stats/runtime/gs_stats_event_feed.gd::actor::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::bind_hits::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::bind_kills::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::bind_penetrations::untyped_array	1
-addons/gs_stats/runtime/gs_stats_event_feed.gd::report_hit::untyped_array	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::report_kill::untyped_array	2
 addons/gs_stats/runtime/gs_stats_hitzones.gd::declare::alloc	4
 addons/gs_stats/runtime/gs_stats_penetration.gd::declare::alloc	4
@@ -137,9 +131,6 @@ addons/gs_stats/runtime/gs_stats_rank.gd::weighted::untyped_array	2
 addons/gs_stats/runtime/gs_stats_shots.gd::declare::alloc	2
 addons/gs_stats/runtime/gs_stats_tracker.gd::<members>::untyped_array	5
 addons/gs_stats/runtime/gs_stats_tracker.gd::<members>::untyped_var	1
-addons/gs_stats/runtime/gs_stats_tracker.gd::_apply_player::alloc	2
-addons/gs_stats/runtime/gs_stats_tracker.gd::_apply_player::emit_in_loop	1
-addons/gs_stats/runtime/gs_stats_tracker.gd::_apply_player::untyped_array	6
 addons/gs_stats/runtime/gs_stats_tracker.gd::_cell_dims::alloc	3
 addons/gs_stats/runtime/gs_stats_tracker.gd::_cell_dims::string_build	1
 addons/gs_stats/runtime/gs_stats_tracker.gd::_cell_dims::untyped_array	1

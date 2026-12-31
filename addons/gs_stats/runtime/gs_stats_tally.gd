@@ -1,19 +1,17 @@
 class_name GSStatsTally
 extends RefCounted
 
-## The held counter readings of [method GSStatsTracker.record_later] summed by GameSpice Sim's `GSSimStatTally`:
-## one call per reading, and per tick one call that names the counters that changed. The sums start from the stored
-## values and run in arrival order, so they are the script's to the last bit.
+## The held counter readings of [method GSStatsTracker.record_later] summed by GameSpice Sim's `GSSimStatTally`, and
+## per tick one call that names the counters that changed. The sums start from the stored values and run in arrival
+## order. `GSSimStatFeed` files into the same object by the handles given out here.
 ##
 ## A player's sets are written on [method settle], which the tracker does before anybody reads or changes them.
-## Without the library [method make] returns null and the tracker folds the readings itself.
+## Without the library [method make] returns null and the tracker records every reading at once.
 
 const CLASS := &"GSSimStatTally"
 
-## Off, the next tracker start or context change goes back to the script's own fold.
-static var native := true
-
-var _sim: RefCounted = null
+## The `GSSimStatTally`.
+var sim: RefCounted = null
 ## stat -> {cell -> kind handle}.
 var _kinds: Dictionary[StringName, Dictionary] = {}
 var _kind_count := 0
@@ -31,11 +29,11 @@ var _held: Dictionary[StringName, bool] = {}
 
 
 static func make() -> GSStatsTally:
-	if not native or not ClassDB.class_exists(CLASS):
+	if not ClassDB.class_exists(CLASS):
 		return null
 	var out := GSStatsTally.new()
-	out._sim = ClassDB.instantiate(CLASS)
-	return out if out._sim != null else null
+	out.sim = ClassDB.instantiate(CLASS)
+	return out if out.sim != null else null
 
 
 ## The handle of a stat and cell, or -1 before [method add_kind].
@@ -48,39 +46,44 @@ func kinds() -> int:
 	return _kind_count
 
 
-func add_kind(stat_id: StringName, cell: String, cell_keys: PackedStringArray) -> int:
+## The native handle of a player who has held readings, or -1.
+func slot_of(player_id: StringName) -> int:
+	return _slots.get(player_id, -1)
+
+
+func add_kind(def: GSStatsDef, cell: String, cell_keys: PackedStringArray) -> int:
+	var stat_id := def.id
 	var cells := PackedInt64Array()
 	for key in cell_keys:
 		cells.append(_key(key, true))
-	var kind: int = _sim.call(&"add_kind", _key(String(stat_id), false), cells)
-	if not _kinds.has(stat_id):
-		_kinds[stat_id] = {}
-	_kinds[stat_id][cell] = kind
+	var kind: int = sim.call(&"add_stat", def, _key(String(stat_id), false), cells)
+	_kinds.get_or_add(stat_id, {})[cell] = kind
 	_kind_stats.append(stat_id)
 	_kind_cells.append(cell_keys)
 	_kind_count += 1
 	return kind
 
 
-## Adds one reading to a player's sums, which start from [param session] and [param delta].
-func hold(player_id: StringName, kind: int, value: float, session: GSStatsValues, delta: GSStatsValues) -> void:
+## Adds one reading to a player's sums, which start from [param session] and [param delta]. Returns `held`, or why
+## the stat's bounds or rate refuse it.
+func hold(player_id: StringName, kind: int, value: float, session: GSStatsValues, delta: GSStatsValues) -> StringName:
 	var slot: int = _slots.get(player_id, -1)
 	if slot < 0:
-		slot = _sim.call(&"add_player")
+		slot = sim.call(&"add_player")
 		_slots[player_id] = slot
 		if _players.size() <= slot:
 			_players.resize(slot + 1)
 		_players[slot] = player_id
 	_held[player_id] = true
-	if _sim.call(&"hold", slot, kind, value):
-		return
-	_sim.call(&"prime", slot, kind, _starts(kind, session), _starts(kind, delta))
-	_sim.call(&"hold", slot, kind, value)
+	var said: StringName = sim.call(&"offer", slot, kind, value)
+	if said == &"ask":
+		said = sim.call(&"offer_from", slot, kind, value, _starts(kind, session), _starts(kind, delta))
+	return said
 
 
 ## Whether [param stat_id] is being summed for this player.
 func holds(player_id: StringName, stat_id: StringName) -> bool:
-	return _held.has(player_id) and _sim.call(&"holds", _slots[player_id], _keys.get(String(stat_id), -1))
+	return _held.has(player_id) and sim.call(&"holds", _slots[player_id], _keys.get(String(stat_id), -1))
 
 
 func holding(player_id: StringName) -> bool:
@@ -89,12 +92,12 @@ func holding(player_id: StringName) -> bool:
 
 ## How many players have a counter that changed since it was last announced.
 func waiting() -> int:
-	return _sim.call(&"waiting")
+	return sim.call(&"waiting")
 
 
 ## Calls [param tell] with player, stat and session total for each counter that changed since the last call.
 func announce(tell: Signal) -> void:
-	_tell(tell, _sim.call(&"fresh"))
+	_tell(tell, sim.call(&"fresh"))
 
 
 ## Writes a player's sums into their sets, then announces what changed.
@@ -102,8 +105,8 @@ func settle(player_id: StringName, session: GSStatsValues, delta: GSStatsValues,
 	if not _held.erase(player_id):
 		return
 	var slot := _slots[player_id]
-	var fresh: PackedFloat64Array = _sim.call(&"fresh_of", slot)
-	var sums: PackedFloat64Array = _sim.call(&"settle", slot)
+	var fresh: PackedFloat64Array = sim.call(&"fresh_of", slot)
+	var sums: PackedFloat64Array = sim.call(&"settle", slot)
 	for i in range(0, sums.size(), 3):
 		var key := int(sums[i])
 		if _is_cell[key] == 1:
@@ -118,7 +121,7 @@ func settle(player_id: StringName, session: GSStatsValues, delta: GSStatsValues,
 ## Forgets a settled player.
 func drop(player_id: StringName) -> void:
 	if _slots.has(player_id):
-		_sim.call(&"remove_player", _slots[player_id])
+		sim.call(&"remove_player", _slots[player_id])
 		_slots.erase(player_id)
 
 

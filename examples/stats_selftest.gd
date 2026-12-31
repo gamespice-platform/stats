@@ -12,7 +12,7 @@ extends "res://examples/stats_selftest_sql.gd"
 ## godot --headless --path . res://examples/stats_selftest.tscn
 ## [/codeblock]
 
-const CHECKS := 314
+const CHECKS := 311
 
 ## Sections entered against sections that ran to their last line, and against this. A
 ## runtime error inside a section aborts that function and nothing says so; a section that
@@ -682,18 +682,14 @@ func _test_tracker_store() -> void:
 func _test_held_readings() -> void:
 	_section("held readings match per-hit records")
 	var now := _feed_tracker(false)
-	GSStatsTally.native = false
-	var later := _feed_tracker(true)
-	GSStatsTally.native = true
-	# The same as `later` in a project without GameSpice Sim.
 	var summed := _feed_tracker(true)
-	# Skipping GameSpice Sim's sums is only right where there is none: with the addon in the project (or
-	# GS_SIM_REQUIRE_NATIVE=1) a library without the class fails here instead of testing the script twice.
+	# Hits are only filed by GameSpice Sim: with the addon in the project (or GS_SIM_REQUIRE_NATIVE=1) a library
+	# without the class fails here, and without the addon the rest of the section has nothing to look at.
 	var expected := OS.get_environment("GS_SIM_REQUIRE_NATIVE") == "1" or FileAccess.file_exists("res://addons/gs_sim/gs_sim.gdextension")
-	var held_native := (summed[0] as GSStatsTracker)._tally != null
-	_check("held: GameSpice Sim sums the readings (%s)" % ("expected" if expected else "no gs-sim here"), held_native or (not expected and OS.has_environment("CI")))
+	var filed := (summed[1] as GSStatsEventFeed).native != null and (summed[0] as GSStatsTracker)._tally != null
+	_check("held: GameSpice Sim files the readings (%s)" % ("expected" if expected else "no gs-sim here"), filed or not expected)
 	var emits: Dictionary = {}
-	later[0].recorded.connect(func(p: StringName, s: StringName, v: float) -> void:
+	summed[0].recorded.connect(func(p: StringName, s: StringName, v: float) -> void:
 		emits[[p, s]] = v)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -705,7 +701,7 @@ func _test_held_readings() -> void:
 		var w: String = weapons[rng.randi() % 3]
 		var amount := rng.randf_range(0.5, 99.5)
 		var killed := rng.randf() < 0.1
-		for pair: Array in [now, later, summed]:
+		for pair: Array in [now, summed]:
 			var feed: GSStatsEventFeed = pair[1]
 			feed.report_hit(who, victim, w, zones[i % 3], amount, killed, [&"", &"left", &"right"][i % 3])
 			feed.report_penetration(who, victim, w, [&"wall", &"body"][i % 2], amount * 0.5, killed)
@@ -720,30 +716,24 @@ func _test_held_readings() -> void:
 		if i == 1500:
 			(summed[0] as GSStatsTracker).set_context({})
 	var t_now: GSStatsTracker = now[0]
-	var t_later: GSStatsTracker = later[0]
 	var t_summed: GSStatsTracker = summed[0]
-	_check("held: the summed readings wait for the apply too", t_summed.pending_players() > 0)
+	_check("held: readings wait for the apply", t_summed.pending_players() > 0 or not filed)
+	_check("held: a best is recorded at once", t_summed.session_values(&"p2").get_value(&"t.best") == t_now.session_values(&"p2").get_value(&"t.best"))
+	_check("held: reading a session applies its player first", _same_values(t_now, t_summed, &"p1") and (t_summed.pending_players() > 0 or not filed))
 	t_summed.apply_pending()
-	_check("held: and none waits after it", t_summed.pending_players() == 0)
-	_check("held: readings wait for the apply", t_later.pending_players() > 0)
-	_check("held: a best is recorded at once", t_later.session_values(&"p2").get_value(&"t.best") == t_now.session_values(&"p2").get_value(&"t.best"))
-	_check("held: reading a session applies its player first", _same_values(t_now, t_later, &"p1") and t_later.pending_players() > 0)
-	t_later.apply_pending()
-	_check("held: nothing is left after the apply", t_later.pending_players() == 0)
+	_check("held: nothing is left after the apply", t_summed.pending_players() == 0)
 	var same := true
 	for id: StringName in [&"p1", &"p2", &"p3", &"p4"]:
-		same = same and _same_values(t_now, t_later, id) and _same_values(t_now, t_summed, id)
-	_check("held: totals, cells and deltas match per-hit records exactly", same and t_now.session_values(&"p3").get_value(GSStatsHitzones.DAMAGE) > 0.0)
+		same = same and _same_values(t_now, t_summed, id)
+	_check("held: totals, cells and deltas match per-hit records exactly", same and (t_now.session_values(&"p3").get_value(GSStatsHitzones.DAMAGE) > 0.0 or not filed))
 	var last_ok := true
 	for key: Array in emits:
-		last_ok = last_ok and emits[key] == t_later.session_values(key[0]).get_value(key[1])
-	_check("held: recorded fires with each final total", last_ok and emits.size() > 4)
-	_check("held: dims are kept per cell", (later[1] as GSStatsEventFeed)._dims.size() > 0 and (now[1] as GSStatsEventFeed)._dims.size() == (later[1] as GSStatsEventFeed)._dims.size())
+		last_ok = last_ok and emits[key] == t_summed.session_values(key[0]).get_value(key[1])
+	_check("held: recorded fires with each final total", last_ok and (emits.size() > 4 or not filed))
 	(now[1] as GSStatsEventFeed).is_bot = func(id: Variant) -> bool: return int(id) >= 100
 	var _bot_hit: bool = (now[1] as GSStatsEventFeed).report_hit(101, 1, "rifle", &"head", 5.0)
-	_check("hitzones: a bot's first hit opens its session as a bot's", t_now.session_info(&"p101")["is_bot"] == true and t_now.session_info(&"p1")["is_bot"] == false)
+	_check("hitzones: a bot's first hit opens its session as a bot's", not filed or t_now.session_info(&"p101")["is_bot"] == true and t_now.session_info(&"p1")["is_bot"] == false)
 	t_now.queue_free()
-	t_later.queue_free()
 	t_summed.queue_free()
 	_done()
 

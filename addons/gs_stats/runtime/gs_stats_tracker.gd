@@ -42,8 +42,8 @@ extends Node
 const CHANNEL := "stats"
 const StoreQueue := preload("gs_stats_store_queue.gd")
 
-## Cells per stat whose keys [method record_later] keeps worked out; past it the cache starts over.
-const CELL_KEYS_KEPT := 4096
+## Sorts of reading [method record_later] keeps worked out; past it they start over.
+const KINDS_KEPT := 4096
 
 ## Emitted when a reading is recorded. [param value] is the session value after it.
 signal recorded(player_id: StringName, stat_id: StringName, value: float)
@@ -59,6 +59,9 @@ signal refused(player_id: StringName, stat_id: StringName, reason: String)
 
 ## Emitted by [method event] after its rules ran, so medals or achievements can share the stream.
 signal event_seen(player_id: StringName, event_name: StringName, data: Dictionary)
+
+## Emitted when a player opens, or [GSStatsTally] was replaced: what `GSSimStatFeed` keeps of it is void.
+signal handles_changed()
 
 ## Emitted after each flush, successful or not.
 signal reported(result: GSResult)
@@ -88,7 +91,10 @@ signal stored(result: GSResult)
 @export_group("Event log")
 
 ## Keep an append-only row per accepted reading, for [method drain_events].
-@export var log_events: bool = false
+@export var log_events: bool = false:
+	set(on):
+		log_events = on
+		handles_changed.emit()
 
 ## Oldest rows are dropped past this, so a consumer that never drains cannot grow memory.
 ## 0 keeps every row (memory is then the consumer's to drain).
@@ -109,7 +115,13 @@ signal stored(result: GSResult)
 var bot_check: Callable = Callable()
 
 ## Optional `func() -> float` returning seconds, for [member GSStatsDef.max_rate]; the engine clock when unset.
-var clock: Callable = Callable()
+var clock: Callable = Callable():
+	set(told):
+		clock = told
+		if _tally != null:
+			_settle_all()
+			_tally = GSStatsTally.make()
+		handles_changed.emit()
 
 var reporter := GSStatsReporter.new()
 
@@ -133,7 +145,10 @@ var _timer: Timer = null
 var _started: bool = false
 var _defined: bool = false
 var _events: Array[Dictionary] = []
-var _session_seq: int = 0
+var _session_seq: int = 0:
+	set(count):
+		_session_seq = count
+		handles_changed.emit()
 
 ## axis -> value: breakdown values applied to every record that does not name its own.
 var _context: Dictionary = {}
@@ -143,13 +158,8 @@ var _context: Dictionary = {}
 var _store := StoreQueue.new()
 ## The tree was left and [member store] has not been told to finish yet.
 var _finish_owed: bool = false
-## What [method record_later] holds until [method apply_pending]:
-## player -> {stat -> [readings, cells, dims by cell]}, readings and their cells in the order they came.
-var _pending: Dictionary = {}
-## Sums the held readings instead of [member _pending] when GameSpice Sim is there; else null.
+## Sums what [method record_later] holds; null before the start, and without GameSpice Sim.
 var _tally: GSStatsTally = null
-## stat id -> {cell -> PackedStringArray of "stat|axis:value" keys}, worked out under the current context.
-var _cell_keys: Dictionary = {}
 
 
 func _ready() -> void:
@@ -193,6 +203,7 @@ func start() -> GSResult:
 
 	_started = true
 	_tally = GSStatsTally.make()
+	handles_changed.emit()
 
 	GSLog.info(
 		CHANNEL,
@@ -351,8 +362,8 @@ func session_values(player_id: StringName) -> GSStatsValues:
 func set_context(dims: Dictionary) -> void:
 	# Held readings land in the cells of the context they were made in.
 	_settle_all()
-	_cell_keys.clear()
 	_tally = GSStatsTally.make() if _started else null
+	handles_changed.emit()
 	for axis in dims:
 		if str(dims[axis]) == "":
 			_context.erase(str(axis))
@@ -393,9 +404,7 @@ func context() -> Dictionary:
 ## down by are ignored and missing ones come from [method set_context].
 func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims: Dictionary = {}) -> GSResult:
 	# Readings of this stat held earlier go in first, so the sums run in the order they came.
-	if not _pending.is_empty() and _pending.has(player_id) and (_pending[player_id] as Dictionary).has(stat_id):
-		_apply_player(player_id)
-	elif _tally != null and _tally.holds(player_id, stat_id):
+	if _tally != null and _tally.holds(player_id, stat_id):
 		_settle(player_id)
 	if not _started:
 		var s := start()
@@ -446,69 +455,51 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 
 
 ## Holds a counter reading for [method apply_pending], which a game calls once per tick: the same
-## totals and cells as one [method record] per reading (each held reading is added in the order it
-## came), for a dictionary append per reading instead of a validation, two merges and a signal.
+## totals and cells as one [method record] per reading (each held reading is added in the order it came).
 ##
 ## [param cell] names [param dims]: for one stat, the same cell always comes with the same dims, so the
 ## breakdown cells are worked out once per cell rather than once per reading.
 ##
-## Recorded at once instead, so nothing a held reading could change is held: an undeclared, derived or
-## non-counter stat; a stat with a [code]max_rate[/code], a minimum or a maximum; a reading that is not
-## finite or does not fit its type; and every reading while [member log_events] is on. Reading the
+## Recorded at once instead: an undeclared, derived or non-counter stat; one with a [code]max_rate[/code]
+## while [member clock] is set; a reading that is not finite or does not fit its type; and every reading
+## while [member log_events] is on, or without GameSpice Sim. A held reading keeps to its stat's bounds and
+## rate, and is refused ([signal refused]) like a recorded one. Reading the
 ## tracker (a player's session values, a leave, a flush, a context change) applies what is held first.
 ## [signal recorded] fires once per player and stat per apply, with the session value after it.
 ## Returns whether the reading was held or recorded.
 func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:
 	var def: GSStatsDef = schema.find(stat_id) if _started else null
-	if def == null or log_events or not _holdable(def, value):
+	if def == null or _tally == null or log_events or not _holdable(def, value):
 		return record(player_id, stat_id, value, dims).ok
 	if not _players.has(player_id):
 		begin(player_id)
-	if _tally != null:
-		var kind := _tally.kind_of(stat_id, cell)
-		if kind < 0:
-			if _tally.kinds() >= CELL_KEYS_KEPT:
-				_settle_all()
-				_tally = GSStatsTally.make()
-				return record_later(player_id, stat_id, value, dims, cell)
-			kind = _tally.add_kind(stat_id, cell, _cell_keys_for(def, cell, dims))
-		var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
-		_tally.hold(player_id, kind, value, row["session"], row["delta"])
+	var kind := _tally.kind_of(stat_id, cell)
+	if kind < 0:
+		if _tally.kinds() >= KINDS_KEPT:
+			_settle_all()
+			_tally = GSStatsTally.make()
+			handles_changed.emit()
+		kind = _tally.add_kind(def, cell, _cell_keys_for(def, dims))
+	var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
+	var why := _tally.hold(player_id, kind, value, row["session"], row["delta"])
+	if why == &"held":
 		return true
-	var held: Variant = _pending.get(player_id)
-	if held == null:
-		held = {}
-		_pending[player_id] = held
-	var entry: Variant = held.get(stat_id)
-	if entry == null:
-		entry = [[], [], {}]
-		held[stat_id] = entry
-	(entry[0] as Array).append(value)
-	(entry[1] as Array).append(cell)
-	if not (entry[2] as Dictionary).has(cell):
-		entry[2][cell] = dims
-	return true
+	refused.emit(player_id, stat_id, String(why))
+	return false
 
 
-## Folds every reading [method record_later] holds into the sessions and deltas. Nearly free when
-## nothing is held. With a [GSStatsTally] this only announces the new totals: the sets are written when read.
+## Announces the new total of every counter [method record_later] added to. The sets are written when read.
 func apply_pending() -> void:
 	if _tally != null:
 		_tally.announce(recorded)
-	if _pending.is_empty():
-		return
-	for player_id: StringName in _pending.keys():
-		_apply_player(player_id)
 
 
 func pending_players() -> int:
-	return _pending.size() if _tally == null else _tally.waiting()
+	return 0 if _tally == null else _tally.waiting()
 
 
 ## Brings one player's stored sets up to date.
 func _settle(player_id: StringName) -> void:
-	if _pending.has(player_id):
-		_apply_player(player_id)
 	if _tally != null and _tally.holding(player_id):
 		var row: Dictionary = _players[player_id]  # perf-lint: allow untyped_array a player's row holds mixed values
 		_tally.settle(player_id, row["session"], row["delta"], recorded)
@@ -519,9 +510,9 @@ func _settle_all() -> void:
 		_settle(player_id)
 
 
-## A counter whose every reading is accepted, whatever came before: what [method record_later] may hold.
-static func _holdable(def: GSStatsDef, value: float) -> bool:
-	if def.kind != GSStatsDef.Kind.COUNTER or def.derived != null or def.max_rate > 0.0 or def.has_min or def.has_max:
+## What [method record_later] may hold: a counter's reading of the right type, and none that needs the game's clock.
+func _holdable(def: GSStatsDef, value: float) -> bool:
+	if def.kind != GSStatsDef.Kind.COUNTER or def.derived != null or (def.max_rate > 0.0 and clock.is_valid()):
 		return false
 	if not is_finite(value):
 		return false
@@ -535,47 +526,12 @@ static func _holdable(def: GSStatsDef, value: float) -> bool:
 	return true
 
 
-func _apply_player(player_id: StringName) -> void:
-	var held: Dictionary = _pending[player_id]
-	_pending.erase(player_id)
-	var row: Dictionary = _players.get(player_id, {})
-	if row.is_empty():
-		return
-	var session: GSStatsValues = row["session"]
-	var delta: GSStatsValues = row["delta"]
-	for stat_id: StringName in held:
-		var entry: Array = held[stat_id]
-		var def := schema.find(stat_id)
-		if def == null:
-			continue
-		var tags: Array = entry[1]
-		var dims_by_cell: Dictionary = entry[2]
-		var keys: Array = []
-		keys.resize(tags.size())
-		for i in tags.size():
-			keys[i] = _cell_keys_for(def, tags[i], dims_by_cell[tags[i]])
-		session.fold(stat_id, entry[0], keys)
-		delta.fold(stat_id, entry[0], keys)
-	for stat_id: StringName in held:
-		recorded.emit(player_id, stat_id, session.get_value(stat_id))
-
-
-## The "stat|axis:value" keys a reading of [param def] named [param cell] lands in, kept per cell.
-func _cell_keys_for(def: GSStatsDef, cell: String, dims: Dictionary) -> PackedStringArray:
-	var by_cell: Variant = _cell_keys.get(def.id)
-	if by_cell == null:
-		by_cell = {}
-		_cell_keys[def.id] = by_cell
-	var known: Variant = by_cell.get(cell)
-	if known != null:
-		return known
+## The "stat|axis:value" keys a reading of [param def] with [param dims] lands in.
+func _cell_keys_for(def: GSStatsDef, dims: Dictionary) -> PackedStringArray:
 	var keys := PackedStringArray()
 	var cell_dims := _cell_dims(def, dims)
 	for axis in cell_dims:
 		keys.append(GSStatsValues.cell_key(def.id, "%s:%s" % [axis, cell_dims[axis]]))
-	if by_cell.size() >= CELL_KEYS_KEPT:
-		by_cell.clear()
-	by_cell[cell] = keys
 	return keys
 
 

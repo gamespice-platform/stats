@@ -44,7 +44,8 @@ var record_fn: Callable = Callable()
 
 ## Player to points this match; a client's copy is filled by [method mirror].
 var totals: Dictionary = {}
-var _damage: Dictionary = {}
+## GameSpice Sim's `GSSimAssists`: who hurt whom lately. `GSSimStatFeed` notes hits in it by itself; null without it.
+var assists: RefCounted = ClassDB.instantiate(&"GSSimAssists") if ClassDB.class_exists(&"GSSimAssists") else null
 var _alive_sec: Dictionary = {}
 
 
@@ -134,29 +135,19 @@ func award_kill(killer: Variant, victim: Variant, now_sec: float, headshot: bool
 
 ## Notes damage for assists.
 func note_damage(attacker: Variant, victim: Variant, amount: float, now_sec: float) -> void:
-	if attacker == victim or amount <= 0.0:
-		return
-	var row: Dictionary = _damage.get(victim, {})
-	var cell: Array = row.get(attacker, [0.0, 0.0])
-	cell[0] = float(cell[0]) + amount
-	cell[1] = now_sec
-	row[attacker] = cell
-	_damage[victim] = row
+	if assists != null:
+		assists.call(&"note", attacker, victim, amount, now_sec)  # perf-lint: allow dynamic_call one native call
 
 
 ## Players other than [param killer] who hurt [param victim] enough and recently enough.
 func assisters(killer: Variant, victim: Variant, now_sec: float) -> Array:
-	var out: Array = []
-	var row: Dictionary = _damage.get(victim, {})
-	for who in row:
-		var cell: Array = row[who]
-		if who != killer and float(cell[0]) >= assist_min_damage and now_sec - float(cell[1]) <= assist_window_sec:
-			out.append(who)
-	return out
+	if assists == null:
+		return []
+	return assists.call(&"helpers", killer, victim, now_sec, assist_min_damage, assist_window_sec)  # perf-lint: allow dynamic_call one native call
 
 
 func forget_damage(victim: Variant) -> void:
-	_damage.erase(victim)
+	if assists != null: assists.call(&"heal", victim)  # perf-lint: allow dynamic_call one native call
 
 
 ## Counts [param dt] seconds alive; awards a survival point block per interval.
@@ -175,15 +166,15 @@ func survive(player: Variant, dt: float) -> int:
 ## A player left, or a new match began.
 func forget(player: Variant) -> void:
 	totals.erase(player)
-	_damage.erase(player)
 	_alive_sec.erase(player)
-	for victim in _damage:
-		(_damage[victim] as Dictionary).erase(player)
+	if assists != null:
+		assists.call(&"forget", player)  # perf-lint: allow dynamic_call one native call
 
 
 func reset() -> void:
 	totals.clear()
-	_damage.clear()
+	if assists != null:
+		assists.call(&"clear")
 	_alive_sec.clear()
 
 

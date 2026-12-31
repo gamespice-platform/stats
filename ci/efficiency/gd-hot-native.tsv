@@ -26,7 +26,6 @@ addons/gs_stats/core/gs_stats_schema.gd::site_unsupported::hot_gdscript	1
 addons/gs_stats/core/gs_stats_schema.gd::size::hot_gdscript	1
 addons/gs_stats/core/gs_stats_values.gd::cell_key::hot_gdscript	1
 addons/gs_stats/core/gs_stats_values.gd::duplicate_values::hot_gdscript	4
-addons/gs_stats/core/gs_stats_values.gd::fold::hot_gdscript	7
 addons/gs_stats/core/gs_stats_values.gd::get_cell::hot_gdscript	2
 addons/gs_stats/core/gs_stats_values.gd::get_value::hot_gdscript	1
 addons/gs_stats/core/gs_stats_values.gd::has::hot_gdscript	1
@@ -71,8 +70,6 @@ addons/gs_stats/runtime/gs_stats_client.gd::is_available::hot_gdscript	1
 addons/gs_stats/runtime/gs_stats_client.gd::pending::hot_gdscript	1
 addons/gs_stats/runtime/gs_stats_client.gd::record::hot_gdscript	19
 addons/gs_stats/runtime/gs_stats_client.gd::session_values::hot_gdscript	1
-addons/gs_stats/runtime/gs_stats_event_feed.gd::_file::hot_gdscript	3
-addons/gs_stats/runtime/gs_stats_event_feed.gd::_keep::hot_gdscript	5
 addons/gs_stats/runtime/gs_stats_event_feed.gd::_key::hot_gdscript	1
 addons/gs_stats/runtime/gs_stats_event_feed.gd::_open::hot_gdscript	4
 addons/gs_stats/runtime/gs_stats_event_feed.gd::actor::hot_gdscript	8
@@ -121,7 +118,6 @@ addons/gs_stats/runtime/gs_stats_rank.gd::seed_rating::hot_gdscript	1
 addons/gs_stats/runtime/gs_stats_rank.gd::store_key::hot_gdscript	3
 addons/gs_stats/runtime/gs_stats_rank.gd::weighted::hot_gdscript	14
 addons/gs_stats/runtime/gs_stats_shots.gd::declare::hot_gdscript	11
-addons/gs_stats/runtime/gs_stats_tracker.gd::_apply_player::hot_gdscript	22
 addons/gs_stats/runtime/gs_stats_tracker.gd::_cell_dims::hot_gdscript	10
 addons/gs_stats/runtime/gs_stats_tracker.gd::_cell_keys_for::hot_gdscript	15
 addons/gs_stats/runtime/gs_stats_tracker.gd::_checkpoint::hot_gdscript	17

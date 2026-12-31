@@ -11,5 +11,7 @@ extends RefCounted
 #    GSStatsEventFeed.batched (hits, penetrations, wall passes and shots held until the tick's apply).
 # 3: GSStatsTally (GameSpice Sim sums the held readings; GSStatsTally.native switches it off).
 # 4: GSStatsReporter.save_pending() (saves what is not yet accepted, for the next start to send).
-const LEVEL := 4
-const OLDEST := 1
+# 5: GSStatsEventFeed.native (GSSimStatFeed files hits, walls and shots), GSStatsPoints.assists (GSSimAssists),
+#    GSStatsTracker.handles_changed. GSStatsValues.fold() and GSStatsTally.native are gone.
+const LEVEL := 5
+const OLDEST := 5
