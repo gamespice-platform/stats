@@ -17,7 +17,7 @@ func _init() -> void:
 	var schema := script.call(method) as GSStatsSchema
 	var valid := schema.validate()
 	if not valid.ok:
-		printerr("export_site_defs: schema invalid: %s" % valid.message)
+		printerr("export_site_defs: schema invalid: %s" % valid.error.message)
 		quit(2)
 		return
 	for d in schema.published():
