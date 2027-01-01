@@ -213,6 +213,7 @@ func seed_baseline(player: Variant, lifetime: GSStatsValues) -> void:
 
 
 ## Weighted mode: publishes from the stored baseline plus [param session], so a short session does not reset a long career. A player with no baseline loaded ranks on the session alone.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func publish_lifetime(player: Variant, session: GSStatsValues, schema: GSStatsSchema = null) -> float:
 	var native: Variant = ClassDB.class_call_static(&"GSSimStatTally", &"publish_rank", self, player, session, schema)
 	if native != null:

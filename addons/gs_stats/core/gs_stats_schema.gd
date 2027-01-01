@@ -46,6 +46,7 @@ func define(
 	return d
 
 
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func find(id: StringName) -> GSStatsDef:
 	_reindex()
 	return _by_id.get(id)
@@ -63,6 +64,7 @@ func ids() -> PackedStringArray:
 	return out
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func published() -> Array[GSStatsDef]:
 	var out: Array[GSStatsDef] = []
 	for d in stats:
@@ -71,12 +73,14 @@ func published() -> Array[GSStatsDef]:
 	return out
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func size() -> int:
 	return stats.size()
 
 
 ## Refuses a duplicate id, a malformed one, and more stats than the backbone
 ## will accept.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func validate() -> GSResult:
 	if stats.size() > MAX_STATS:
 		return GSResult.fail(
@@ -117,6 +121,7 @@ func validate() -> GSResult:
 	return GSResult.success(self)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _by_id_of(sid: StringName) -> GSStatsDef:
 	for d in stats:
 		if d.id == sid:
@@ -125,6 +130,7 @@ func _by_id_of(sid: StringName) -> GSStatsDef:
 
 
 ## A derived stat reads two declared, stored stats and breaks down by what both do.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _validate_derived(d: GSStatsDef, seen: Dictionary) -> GSResult:
 	for input in [d.derived.num, d.derived.den]:
 		if not seen.has(input):
@@ -264,6 +270,7 @@ static func load_json(path: String) -> GSResult:
 	return parsed
 
 
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func _reindex() -> void:
 	# Rebuilt whenever the array changed size, which is the only way it changes
 	# from the inspector or from define(); a def edited in place keeps its id.

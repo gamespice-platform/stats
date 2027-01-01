@@ -167,6 +167,7 @@ func _ready() -> void:
 		GSLog.result(CHANNEL, "stats tracker", res)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func start() -> GSResult:
 	if _started:
 		return GSResult.success(self)
@@ -310,6 +311,7 @@ func session_info(player_id: StringName) -> Dictionary:
 	return out
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _session_row(player_id: StringName, row: Dictionary, left: float) -> Dictionary:
 	var out := {
 		"session": row["session_id"], "player": String(player_id), "server": row["server"],
@@ -332,6 +334,7 @@ func drain_events() -> Array[Dictionary]:
 	return out
 
 
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func has_player(player_id: StringName) -> bool:
 	return _players.has(player_id)
 
@@ -344,6 +347,7 @@ func players() -> Array[StringName]:
 
 
 ## The player's session values so far. Empty for an unknown player.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func session_values(player_id: StringName) -> GSStatsValues:
 	if not _players.has(player_id):
 		return GSStatsValues.new()
@@ -387,6 +391,7 @@ func context() -> Dictionary:
 ##
 ## [param dims] names breakdown values (`{weapon = &"rifle"}`); axes the stat does not break
 ## down by are ignored and missing ones come from [method set_context].
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims: Dictionary = {}) -> GSResult:
 	if not _started:
 		var s := start()
@@ -437,11 +442,13 @@ func pending_players() -> int:
 
 
 ## Brings one player's stored sets up to date.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func _settle(player_id: StringName) -> void:
 	if _tally != null:
 		_tally.sim.call(&"settle_tracker", self, player_id)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _settle_all() -> void:
 	for player_id: StringName in _players.keys():
 		_settle(player_id)

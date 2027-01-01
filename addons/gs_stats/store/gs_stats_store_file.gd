@@ -29,6 +29,7 @@ func _init(p_path: String = "user://gs_stats.json") -> void:
 
 
 ## The file store the file is written through: the folder of [member path], the file's own name as the key and no ending added, so the path stays exactly what the caller gave. It follows [member path] as it changes.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func files() -> GSSaveStoreFile:
 	if _files == null:
 		_files = GSSaveStoreFile.new()
@@ -116,6 +117,7 @@ func finish() -> void:
 	_stop_ticking()
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _tick() -> void:
 	if not _collect(false):
 		return
@@ -131,6 +133,7 @@ func _tick() -> void:
 		_collect(true)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _stop_ticking() -> void:
 	if not _ticking:
 		return
@@ -141,6 +144,7 @@ func _stop_ticking() -> void:
 
 
 ## Plain data only, so the worker shares nothing with the rows the next merge changes.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _snapshot() -> Dictionary:
 	var out := {}
 	for id in _rows:
@@ -151,6 +155,7 @@ func _snapshot() -> Dictionary:
 
 
 ## False while a write is still running. [param wait] blocks until it is done.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _collect(wait: bool) -> bool:
 	if _task != -1:
 		if not wait and not WorkerThreadPool.is_task_completed(_task):
@@ -171,5 +176,6 @@ func _collect(wait: bool) -> bool:
 	return true
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _write(rows: Dictionary, store: GSSaveStoreFile, key: String, result: Array) -> void:
 	result.append(store.write(key, JSON.stringify(rows, "\t")))

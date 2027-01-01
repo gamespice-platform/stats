@@ -147,6 +147,7 @@ func is_available() -> bool:
 
 
 ## Whether an id may be filed as a player.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func is_player_id(candidate: String) -> bool:
 	if candidate == "" or candidate.length() > LABEL_LIMIT or candidate.begins_with(ACCOUNT_PREFIX):
 		return false
@@ -157,6 +158,7 @@ static func is_player_id(candidate: String) -> bool:
 
 
 ## [param text] cut to [param limit] UTF-16 units, which is how the site measures it (an emoji is two).
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func clip(text: String, limit: int = LABEL_LIMIT) -> String:
 	var out := text.substr(0, limit)
 	while out.to_utf16_buffer().size() > limit * 2:
@@ -260,6 +262,7 @@ static func new_uuid() -> String:
 
 
 ## The id as the site wants it: a UUID passes, anything else maps to a stable one, so a game's own id keeps naming one session.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func wire_session_id(id: String) -> String:
 	var shape := RegEx.create_from_string("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
 	if shape.search(id) != null:
@@ -267,6 +270,7 @@ static func wire_session_id(id: String) -> String:
 	return _uuid_from(id.md5_buffer())
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func _uuid_from(b: PackedByteArray) -> String:
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
@@ -291,6 +295,7 @@ func _frozen(kind: String) -> int:
 
 
 ## Records a session opening or closing; the newest row for an id wins. Sent with the next batch.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func note_session(row: Dictionary, player_name: String = "") -> void:
 	var sid := str(row.get("session", ""))
 	var player := str(row.get("player", ""))

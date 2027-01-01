@@ -28,6 +28,7 @@ var _players: Array[StringName] = []
 var _held: Dictionary[StringName, bool] = {}
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func make() -> GSStatsTally:
 	if not ClassDB.class_exists(CLASS):
 		return null

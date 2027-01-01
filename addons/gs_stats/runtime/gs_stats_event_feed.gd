@@ -79,6 +79,7 @@ func report_kill(killer: Variant, victim: Variant, weapon: String = "", meta: Di
 
 
 ## Files one landed hit by body zone (see [GSStatsHitzones]; the schema must declare them). [param side] is left/middle/right or "". World and self hits are refused.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func report_hit(shooter: Variant, victim: Variant, weapon: String, zone: StringName, amount: float = 0.0, killed: bool = false, side: StringName = &"") -> bool:
 	return native != null and native.call(&"hit", shooter, victim, weapon, zone, amount, killed, side)
 

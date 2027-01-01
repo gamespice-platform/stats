@@ -86,6 +86,7 @@ func _label() -> String:
 
 
 ## The body for a world id, or null. Override when bodies are not in [member players] by id.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _body(player_id: StringName) -> Object:
 	return players.get(player_id)
 
@@ -286,6 +287,7 @@ func publish_rank(player_id: StringName) -> void:
 
 
 ## The key a player's numbers are filed under. Asked of [member durable_key_fn] once, then remembered.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _key(player_id: StringName) -> StringName:
 	if _keys.has(player_id):
 		return _keys[player_id]
@@ -354,6 +356,7 @@ func leave(player_id: StringName) -> void:
 	_end(key)
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func session_values(player_id: StringName) -> GSStatsValues:
 	return stats.session_values(_keys.get(player_id, player_id)) \
 		if stats != null else GSStatsValues.new()

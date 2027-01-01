@@ -130,6 +130,7 @@ static func make(
 ## [param has_current] is false for a player with nothing held yet, in which
 ## case every kind takes the incoming value as it is — including a counter,
 ## whose first submission is its first total.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func merge(current: float, incoming: float, has_current: bool = true) -> float:
 	if not has_current:
 		return incoming
@@ -160,6 +161,7 @@ func format_value(value: float) -> String:
 	return text if unit == "" else "%s %s" % [text, unit]
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func is_valid_id(candidate: String) -> bool:
 	if candidate.length() < 1 or candidate.length() > 64:
 		return false
@@ -176,6 +178,7 @@ static func is_valid_id(candidate: String) -> bool:
 	return true
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func validate() -> GSResult:
 	if not is_valid_id(String(id)):
 		return GSResult.fail(
@@ -194,6 +197,7 @@ func validate() -> GSResult:
 	return _validate_v2()
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func _validate_v2() -> GSResult:
 	var sid := String(id)
 	if not (format in FORMATS) or not (column in COLUMNS) or not (source in SOURCES) or not (better in BETTER):

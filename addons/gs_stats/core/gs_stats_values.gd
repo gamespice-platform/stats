@@ -20,6 +20,7 @@ var values: Dictionary = {}
 var cells: Dictionary = {}
 
 
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func cell_key(id: StringName, cell: String) -> String:
 	return String(id) if cell == "" else "%s|%s" % [id, cell]
 
@@ -29,6 +30,7 @@ static func cell_key(id: StringName, cell: String) -> String:
 ## Refuses a non-finite reading rather than storing it: a NaN counter can never
 ## be added to again and a NaN best can never be beaten, and nothing downstream
 ## can tell a poisoned value from a real one.
+# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 func record(def: GSStatsDef, reading: float, dims: Dictionary = {}) -> GSResult:
 	if not is_finite(reading):
 		return GSResult.fail(
@@ -132,6 +134,7 @@ func take(limit: int) -> GSStatsValues:
 
 
 ## A copy, with string keys, for a JSON body.
+# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func to_dictionary() -> Dictionary:
 	var out := {}
 	for id in values:
