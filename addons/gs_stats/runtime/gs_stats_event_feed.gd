@@ -74,6 +74,7 @@ func _open(key: StringName, id: Variant) -> void:
 
 
 ## Files one kill for the head-to-head table. Names given in [param meta] as killer_name / victim_name win; refused for world deaths and suicides.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func report_kill(killer: Variant, victim: Variant, weapon: String = "", meta: Dictionary = {}) -> bool:
 	return ClassDB.class_call_static(CLASS, &"kill", self, killer, victim, weapon, meta)
 

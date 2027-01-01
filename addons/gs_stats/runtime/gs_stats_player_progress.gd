@@ -50,6 +50,7 @@ var _report_timer: Timer
 
 
 ## One counter, gauge or best, declared with the unit and whether a player page shows it.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 static func add_def(
 	out: GSStatsSchema, id: StringName, kind: GSStatsDef.Kind, display: String,
 	unit: String, publish: bool
@@ -255,6 +256,7 @@ func record(player_id: StringName, stat: StringName, value: float = 1.0) -> void
 
 
 ## A landed hit by body zone, from a GameSpice Combat damage (duck-typed), filed under the world ids [param attacker] and [param victim]; a trace that met no hitbox has no zone.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func report_hit(attacker: StringName, victim: StringName, damage: Object) -> void:
 	var group := StringName(damage.get("hit_group"))
 
@@ -268,6 +270,7 @@ func report_hit(attacker: StringName, victim: StringName, damage: Object) -> voi
 
 
 ## Files a kill for the head-to-head table.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func report_kill(killer: StringName, victim: StringName, weapon: String = "") -> void:
 	if feed != null:
 		var _ok := feed.report_kill(killer, victim, weapon)

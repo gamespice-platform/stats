@@ -8,6 +8,7 @@ extends GSStatsStore
 var _rows: Dictionary = {}
 
 
+# hot-script: rules runs on a stored record: load, save or query. Per-tick work here: WRITE IT IN RUST.
 func _merge(
 	player_id: StringName, incoming: GSStatsValues, p_schema: GSStatsSchema, player_name: String
 ) -> GSResult:

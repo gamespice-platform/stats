@@ -180,6 +180,7 @@ static func is_refusal(error: GSError) -> bool:
 ## does not publish, is skipped with a warning the first time — the backbone
 ## would refuse the whole batch for it, and a game that renamed a stat should
 ## find out from a log line rather than from every submission failing.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func queue(
 	player_id: StringName, player_name: String, readings: Dictionary, meta: Dictionary = {}, cells: Dictionary = {}
 ) -> GSResult:
@@ -655,6 +656,7 @@ func fetch_player(player_id: StringName) -> GSResult:
 ##
 ## [param player_id], when given, adds a [code]self[/code] row with that
 ## player's derived rank whether or not they are on the page.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func fetch_top(
 	stat_id: StringName,
 	limit: int = 25,

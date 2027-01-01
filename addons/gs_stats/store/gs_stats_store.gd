@@ -39,6 +39,7 @@ var schema: GSStatsSchema = null
 ## [b]On failure, [code]error.context["unapplied"][/code] says what did not land[/b], as a
 ## dictionary of readings, when a store applies stat by stat and failed part-way. A caller
 ## retrying the whole delta would otherwise add a counter twice. Absent means none of it.
+# hot-script: rules runs on a stored record: load, save or query. Per-tick work here: WRITE IT IN RUST.
 func merge(
 	player_id: StringName, values: Variant, p_schema: GSStatsSchema = null, player_name: String = ""
 ) -> GSResult:
@@ -96,6 +97,7 @@ func remove_player(_player_id: StringName) -> GSResult:
 
 
 ## The merge itself, after [method merge] has checked and filtered. Override.
+# hot-script: rules runs on a stored record: load, save or query. Per-tick work here: WRITE IT IN RUST.
 func _merge(
 	_player_id: StringName, _incoming: GSStatsValues, _schema: GSStatsSchema, _player_name: String
 ) -> GSResult:

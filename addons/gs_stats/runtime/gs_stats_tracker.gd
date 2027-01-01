@@ -455,6 +455,7 @@ func _settle_all() -> void:
 
 
 ## Starts the sums over, everything held written first.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func _restart_tally() -> void:
 	_settle_all()
 	_tally = GSStatsTally.make()

@@ -35,6 +35,7 @@ var _indexed_count: int = -1
 
 
 ## Declares a stat and returns it, for building a schema in code.
+# hot-script: rules runs on a scoring event. Per-tick work here: WRITE IT IN RUST.
 func define(
 	id: StringName,
 	kind: GSStatsDef.Kind = GSStatsDef.Kind.COUNTER,
