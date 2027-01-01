@@ -4,16 +4,5 @@ addons/gs_stats/runtime/gs_stats_store_queue.gd::_restore::unported_gdscript	8
 addons/gs_stats/runtime/gs_stats_store_queue.gd::_trim::unported_gdscript	7
 addons/gs_stats/runtime/gs_stats_store_queue.gd::pend::unported_gdscript	8
 addons/gs_stats/runtime/gs_stats_store_queue.gd::write::unported_gdscript	31
-addons/gs_stats/runtime/gs_stats_tally.gd::_key::unported_gdscript	7
-addons/gs_stats/runtime/gs_stats_tally.gd::_starts::unported_gdscript	4
-addons/gs_stats/runtime/gs_stats_tally.gd::_tell::unported_gdscript	4
-addons/gs_stats/runtime/gs_stats_tally.gd::add_kind::unported_gdscript	11
-addons/gs_stats/runtime/gs_stats_tally.gd::announce::unported_gdscript	1
 addons/gs_stats/runtime/gs_stats_tally.gd::drop::unported_gdscript	3
-addons/gs_stats/runtime/gs_stats_tally.gd::hold::unported_gdscript	12
-addons/gs_stats/runtime/gs_stats_tally.gd::holding::unported_gdscript	1
-addons/gs_stats/runtime/gs_stats_tally.gd::holds::unported_gdscript	1
-addons/gs_stats/runtime/gs_stats_tally.gd::kind_of::unported_gdscript	2
-addons/gs_stats/runtime/gs_stats_tally.gd::kinds::unported_gdscript	1
-addons/gs_stats/runtime/gs_stats_tally.gd::settle::unported_gdscript	14
 addons/gs_stats/runtime/gs_stats_tally.gd::waiting::unported_gdscript	1
