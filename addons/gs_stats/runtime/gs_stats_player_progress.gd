@@ -7,6 +7,9 @@ extends Node
 
 const CHANNEL := "stats.progress"
 const REPORT_INTERVAL := 60.0
+## GameSpice Combat's group for a hit that met no hitbox, and the damage context's key for the side struck.
+const GENERIC_GROUP := &"generic"
+const SIDE_KEY := &"hit_side"
 const BOARDS := preload("gs_stats_boards.gd")
 const ACHIEVEMENT_TRACKER := "res://addons/gs_achievements/runtime/gs_achievement_tracker.gd"
 const ACHIEVEMENT_LINK := "res://addons/gs_achievements/runtime/gs_achievement_stats_link.gd"
@@ -254,11 +257,11 @@ func record(player_id: StringName, stat: StringName, value: float = 1.0) -> void
 func report_hit(attacker: StringName, victim: StringName, damage: Object) -> void:
 	var group := StringName(damage.get("hit_group"))
 
-	if feed == null or group == GSStatsDamage.GENERIC_GROUP or group == &"":
+	if feed == null or group == GENERIC_GROUP or group == &"":
 		return
 
 	var context: Dictionary = damage.get("context")
-	var side := StringName(str(context.get(GSStatsDamage.SIDE_KEY, "")))
+	var side := StringName(str(context.get(SIDE_KEY, "")))
 	var _ok := feed.report_hit(attacker, victim, String(damage.get("weapon_id")), group,
 		float(damage.get("health_lost")), bool(damage.get("lethal")), side)
 
