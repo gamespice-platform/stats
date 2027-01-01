@@ -425,14 +425,14 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 ## tracker (a player's session values, a leave, a flush, a context change) applies what is held first.
 ## [signal recorded] fires once per player and stat per apply, with the session value after it.
 ## Returns whether the reading was held or recorded.
-func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:
+func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if not _started and not start().ok:
 		return false
 	return _tally.sim.call(&"hold_tracker", self, player_id, stat_id, value, dims, cell)
 
 
 ## Announces the new total of every counter [method record_later] added to. The sets are written when read.
-func apply_pending() -> void:
+func apply_pending() -> void:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _tally != null:
 		_tally.sim.call(&"announce_tracker", self)
 

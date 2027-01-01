@@ -182,8 +182,8 @@ func _make_rank() -> void:
 	rank = GSStatsRank.new()
 	rank.stat_id = _rank_stat()
 	rank.terms = terms
-	rank.record_fn = func(who: Variant, stat: StringName, value: float) -> void: record(StringName(str(who)), stat, value)
-	rank.key_fn = func(who: Variant) -> StringName: return _key(StringName(str(who)))
+	rank.record_fn = func(who: Variant, stat: StringName, value: float) -> void: record(StringName(str(who)), stat, value)  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
+	rank.key_fn = func(who: Variant) -> StringName: return _key(StringName(str(who)))  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 
 
 func _make_achievements(catalogue: Object, directory: String, report: bool) -> GSResult:
