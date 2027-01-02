@@ -65,12 +65,10 @@ func ids() -> PackedStringArray:
 	return out
 
 
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.published
 func published() -> Array[GSStatsDef]:
 	var out: Array[GSStatsDef] = []
-	for d in stats:
-		if d.publish:
-			out.append(d)
+	out.assign(ClassDB.class_call_static(&"GSSimStatRules", &"published", stats))
 	return out
 
 
@@ -122,41 +120,17 @@ func validate() -> GSResult:
 	return GSResult.success(self)
 
 
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.first_def
 func _by_id_of(sid: StringName) -> GSStatsDef:
-	for d in stats:
-		if d.id == sid:
-			return d
-	return null
+	return ClassDB.class_call_static(&"GSSimStatRules", &"first_def", stats, sid)
 
 
 ## A derived stat reads two declared, stored stats and breaks down by what both do.
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.derived_refusal
 func _validate_derived(d: GSStatsDef, seen: Dictionary) -> GSResult:
-	for input in [d.derived.num, d.derived.den]:
-		if not seen.has(input):
-			return GSResult.fail(
-				GSError.CODE_INVALID, "A derived stat reads an undeclared stat.",
-				"%s: %s" % [d.id, input]
-			)
-		if _by_id_of(input).derived != null:
-			return GSResult.fail(
-				GSError.CODE_INVALID, "A derived stat cannot read another derived stat.",
-				"%s: %s" % [d.id, input]
-			)
-	var a := _by_id_of(d.derived.num)
-	var b := _by_id_of(d.derived.den)
-	for axis in d.breakdowns:
-		if not (axis in a.breakdowns) or not (axis in b.breakdowns):
-			return GSResult.fail(
-				GSError.CODE_INVALID, "A derived stat breaks down only by axes both inputs do.",
-				"%s: %s" % [d.id, axis]
-			)
-	if d.derived.op == GSStatsDerived.Op.PER_MINUTE and b.value_type != GSStatsDef.ValueType.DURATION:
-		return GSResult.fail(
-			GSError.CODE_INVALID, "per_minute divides by a DURATION stat.", "%s: %s" % [d.id, b.id]
-		)
-	return GSResult.success(self)
+	var why: PackedStringArray = ClassDB.class_call_static(&"GSSimStatRules", &"derived_refusal",
+		stats, d, seen, GSStatsDerived.Op.PER_MINUTE, GSStatsDef.ValueType.DURATION)
+	return GSResult.success(self) if why.is_empty() else GSResult.fail(GSError.CODE_INVALID, why[0], why[1])
 
 
 func to_dictionary() -> Dictionary:
@@ -271,17 +245,11 @@ static func load_json(path: String) -> GSResult:
 	return parsed
 
 
-# hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.reindex
 func _reindex() -> void:
 	# Rebuilt whenever the array changed size, which is the only way it changes
 	# from the inspector or from define(); a def edited in place keeps its id.
-	if _indexed_count == stats.size():
-		return
-	_by_id.clear()
-	for d in stats:
-		if d != null:
-			_by_id[d.id] = d
-	_indexed_count = stats.size()
+	ClassDB.class_call_static(&"GSSimStatRules", &"reindex", self)
 
 
 func describe() -> Dictionary:

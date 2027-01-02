@@ -30,7 +30,7 @@ static func cell_key(id: StringName, cell: String) -> String:
 ## Refuses a non-finite reading rather than storing it: a NaN counter can never
 ## be added to again and a NaN best can never be beaten, and nothing downstream
 ## can tell a poisoned value from a real one.
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.record_values
 func record(def: GSStatsDef, reading: float, dims: Dictionary = {}) -> GSResult:
 	if not is_finite(reading):
 		return GSResult.fail(
@@ -38,13 +38,7 @@ func record(def: GSStatsDef, reading: float, dims: Dictionary = {}) -> GSResult:
 			"A stat reading must be a finite number.",
 			String(def.id)
 		)
-	var has := values.has(def.id)
-	var next := def.merge(float(values.get(def.id, 0.0)), reading, has)
-	values[def.id] = next
-	for axis in dims:
-		var key := cell_key(def.id, "%s:%s" % [axis, dims[axis]])
-		cells[key] = def.merge(float(cells.get(key, 0.0)), reading, cells.has(key))
-	return GSResult.success(next)
+	return GSResult.success(ClassDB.class_call_static(&"GSSimStatRules", &"record_values", self, def, reading, dims))
 
 
 ## Folds one breakdown cell ("stat|axis:value") in by the stat's rule. False when the reading is not finite.

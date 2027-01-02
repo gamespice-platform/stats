@@ -80,6 +80,8 @@ const SOURCES := ["server", "client"]
 const BETTER := ["", "higher", "lower"]
 ## Matches the site (GS_BREAKDOWNS_MAX); a cell is one "axis:value" dim string, so the count is not a storage limit.
 const MAX_BREAKDOWNS := 4
+## 1 to 64 of the characters a stat id or a breakdown name may hold.
+static var _id_pattern := RegEx.create_from_string("^[0-9A-Za-z_.\\-]{1,64}\\z")
 
 @export var value_type: ValueType = ValueType.NUMBER
 
@@ -164,19 +166,7 @@ func format_value(value: float) -> String:
 
 # hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func is_valid_id(candidate: String) -> bool:
-	if candidate.length() < 1 or candidate.length() > 64:
-		return false
-	for i in range(candidate.length()):
-		var c := candidate.unicode_at(i)
-		var ok := (
-			(c >= 48 and c <= 57)
-			or (c >= 65 and c <= 90)
-			or (c >= 97 and c <= 122)
-			or c == 95 or c == 46 or c == 45
-		)
-		if not ok:
-			return false
-	return true
+	return _id_pattern.search(candidate) != null
 
 
 # hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
@@ -205,9 +195,8 @@ func _validate_v2() -> GSResult:
 		return GSResult.fail(GSError.CODE_INVALID, "A format, column, source or better is not one of the allowed names.", sid)
 	if breakdowns.size() > MAX_BREAKDOWNS:
 		return GSResult.fail(GSError.CODE_INVALID, "A stat has at most %d breakdowns." % MAX_BREAKDOWNS, sid)
-	for i in range(breakdowns.size()):
-		if not is_valid_id(breakdowns[i]) or breakdowns.find(breakdowns[i]) != i:
-			return GSResult.fail(GSError.CODE_INVALID, "A breakdown is an axis name, once.", sid)
+	if not ClassDB.class_call_static(&"GSSimStatRules", &"axes_ok", breakdowns):
+		return GSResult.fail(GSError.CODE_INVALID, "A breakdown is an axis name, once.", sid)
 	if has_min and has_max and min_value > max_value:
 		return GSResult.fail(GSError.CODE_INVALID, "A stat's minimum is above its maximum.", sid)
 	if max_rate < 0.0 or not is_finite(max_rate):

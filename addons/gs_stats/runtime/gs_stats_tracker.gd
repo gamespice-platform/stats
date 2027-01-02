@@ -397,7 +397,7 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 		var s := start()
 		if not s.ok:
 			return s
-	var said: Variant = _tally.sim.call(&"record_tracker", self, player_id, stat_id, value, dims)
+	var said: Variant = _tally.sim.record_tracker(self, player_id, stat_id, value, dims)
 	if said is float:
 		return GSResult.success(said)
 	match String(said):
@@ -428,13 +428,13 @@ func record(player_id: StringName, stat_id: StringName, value: float = 1.0, dims
 func record_later(player_id: StringName, stat_id: StringName, value: float, dims: Dictionary, cell: String) -> bool:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if not _started and not start().ok:
 		return false
-	return _tally.sim.call(&"hold_tracker", self, player_id, stat_id, value, dims, cell)
+	return _tally.sim.hold_tracker(self, player_id, stat_id, value, dims, cell)
 
 
 ## Announces the new total of every counter [method record_later] added to. The sets are written when read.
 func apply_pending() -> void:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _tally != null:
-		_tally.sim.call(&"announce_tracker", self)
+		_tally.sim.announce_tracker(self)
 
 
 func pending_players() -> int:
@@ -445,13 +445,12 @@ func pending_players() -> int:
 # hot-script: hook asked by gs-sim only where a game overrides it. Per-tick work here: WRITE IT IN RUST.
 func _settle(player_id: StringName) -> void:
 	if _tally != null:
-		_tally.sim.call(&"settle_tracker", self, player_id)
+		_tally.sim.settle_tracker(self, player_id)
 
 
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.settle_all
 func _settle_all() -> void:
-	for player_id: StringName in _players.keys():
-		_settle(player_id)
+	ClassDB.class_call_static(&"GSSimStatRules", &"settle_all", self)
 
 
 ## Starts the sums over, everything held written first.

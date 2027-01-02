@@ -145,14 +145,9 @@ func _stop_ticking() -> void:
 
 
 ## Plain data only, so the worker shares nothing with the rows the next merge changes.
-# hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
+# native-twin: GSSimStatRules.snapshot
 func _snapshot() -> Dictionary:
-	var out := {}
-	for id in _rows:
-		var row: Dictionary = _rows[id]
-		var values: GSStatsValues = row["values"]
-		out[String(id)] = {"name": row["name"], "values": values.to_dictionary(), "cells": values.cells.duplicate()}
-	return out
+	return ClassDB.class_call_static(&"GSSimStatRules", &"snapshot", _rows)
 
 
 ## False while a write is still running. [param wait] blocks until it is done.

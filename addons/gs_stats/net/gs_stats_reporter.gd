@@ -66,6 +66,8 @@ const LABEL_LIMIT := 64
 
 ## What the site's player key is made of; one other character refuses the whole batch.
 const KEY_CHARS := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-"
+## A whole id made of [constant KEY_CHARS].
+static var _key_pattern := RegEx.create_from_string("^[A-Za-z0-9._:\\-]+\\z")
 
 ## The rows a batch is made of, in the order a split sends them.
 const BATCH_KINDS: Array[String] = ["sessions", "players", "kills"]
@@ -149,21 +151,23 @@ func is_available() -> bool:
 ## Whether an id may be filed as a player.
 # hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func is_player_id(candidate: String) -> bool:
-	if candidate == "" or candidate.length() > LABEL_LIMIT or candidate.begins_with(ACCOUNT_PREFIX):
+	if candidate.length() > LABEL_LIMIT or candidate.begins_with(ACCOUNT_PREFIX):
 		return false
-	for i in candidate.length():
-		if not KEY_CHARS.contains(candidate[i]):
-			return false
-	return true
+	return _key_pattern.search(candidate) != null
 
 
 ## [param text] cut to [param limit] UTF-16 units, which is how the site measures it (an emoji is two).
 # hot-script: rules runs at load, on an event or for tools. Per-tick work here: WRITE IT IN RUST.
 static func clip(text: String, limit: int = LABEL_LIMIT) -> String:
 	var out := text.substr(0, limit)
-	while out.to_utf16_buffer().size() > limit * 2:
-		out = out.left(-1)
-	return out
+	var units := out.to_utf16_buffer()
+	if units.size() <= limit * 2:
+		return out
+	units = units.slice(0, maxi(limit, 0) * 2)
+	# A pair cut in two leaves its high surrogate: that goes too.
+	if not units.is_empty() and units[-1] >= 0xD8 and units[-1] <= 0xDB:
+		units = units.slice(0, -2)
+	return units.get_string_from_utf16()
 
 
 ## Whether the site judged the request itself wrong, so the same body fails for ever. A wrong clock
@@ -310,8 +314,7 @@ func note_session(row: Dictionary, player_name: String = "") -> void:
 	sid = wire["session"]
 	_sessions.erase(sid)
 	_sessions[sid] = wire
-	while _sessions.size() > player_limit * 10:
-		_sessions.erase(_sessions.keys()[0])
+	ClassDB.class_call_static(&"GSSimStatRules", &"trim_oldest", _sessions, player_limit * 10)
 
 
 ## Queues one kill (killer, victim, weapon, time, map, bot flags). World deaths and suicides are not pairs and are refused.
